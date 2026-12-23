@@ -42,9 +42,9 @@ namespace {
 // ---------------------------------------------------------------------------
 //  Window layout
 // ---------------------------------------------------------------------------
-const unsigned int WIN_W = 1240, WIN_H = 670;
-const float LEFT_W = 250.0f, RIGHT_W = 340.0f, RIGHT_X = 900.0f;
-const float VIEW_X = 266.0f, VIEW_Y = 52.0f, VIEW_W = 618.0f, VIEW_H = 596.0f;
+const unsigned int WIN_W = 1792, WIN_H = 1000;
+const float LEFT_W = 300.0f, RIGHT_W = 460.0f, RIGHT_X = 1332.0f;
+const float VIEW_X = 316.0f, VIEW_Y = 0.0f, VIEW_W = 1000.0f, VIEW_H = 1000.0f;
 
 // ---------------------------------------------------------------------------
 //  Physics / numerical settings
@@ -55,19 +55,38 @@ const Vec3 DEFAULT_V(-2.60, 5.30, -1.90);    // AU/yr
 
 // dt values in years (ascending).  Default: 2e-3 yr.
 const double DT_VALUES[] = {
-    1e-8, 2e-8, 5e-8, 1e-7, 2e-7, 5e-7, 1e-6, 2e-6, 5e-6, 1e-5,
-    2e-5, 5e-5, 1e-4, 2e-4, 5e-4, 1e-3, 2e-3, 5e-3, 1e-2, 2e-2, 5e-2
+    1.000e-8, 1.585e-8, 2.512e-8, 3.981e-8, 6.310e-8, 1.000e-7, 1.585e-7, 2.512e-7, 3.981e-7, 6.310e-7, 1.000e-6, 1.585e-6, 2.512e-6, 3.981e-6, 6.310e-6, 
+	1.000e-5, 1.585e-5, 2.512e-5, 3.981e-5, 6.310e-5, 1.000e-4, 1.585e-4, 2.512e-4, 3.981e-4, 6.310e-4, 1.000e-3, 1.585e-3, 2.512e-3, 3.981e-3, 6.310e-3, 
+	1.000e-2, 1.585e-2, 2.512e-2, 3.981e-2, 6.310e-2, 1.000e-1
 };
 const int DT_COUNT = static_cast<int>(sizeof(DT_VALUES) / sizeof(DT_VALUES[0]));
-const int DEFAULT_DT_INDEX = 16;             // 2e-3 yr
+const int DEFAULT_DT_INDEX = 5;             // 1e-7 yr
 
 // Real seconds spent per integration step (ascending). Default: 5 ms.
 const double SPEED_VALUES[] = {
-    1e-6, 2e-6, 5e-6, 1e-5, 2e-5, 5e-5, 1e-4, 2e-4, 5e-4,
-    1e-3, 2e-3, 5e-3, 1e-2, 2e-2, 5e-2
+    1.000e-8, 1.259e-8, 1.585e-8, 1.995e-8, 2.512e-8, 3.162e-8, 3.981e-8, 5.012e-8, 6.310e-8, 7.943e-8,
+	1.000e-7, 1.259e-7, 1.585e-7, 1.995e-7, 2.512e-7, 3.162e-7, 3.981e-7, 5.012e-7, 6.310e-7, 7.943e-7,
+	1.000e-6, 1.259e-6, 1.585e-6, 1.995e-6, 2.512e-6, 3.162e-6, 3.981e-6, 5.012e-6, 6.310e-6, 7.943e-6,
+	1.000e-5, 1.259e-5, 1.585e-5, 1.995e-5, 2.512e-5, 3.162e-5, 3.981e-5, 5.012e-5, 6.310e-5, 7.943e-5,
+	1.000e-4, 1.259e-4, 1.585e-4, 1.995e-4, 2.512e-4, 3.162e-4, 3.981e-4, 5.012e-4, 6.310e-4, 7.943e-4,
+	1.000e-3, 1.259e-3, 1.585e-3, 1.995e-3, 2.512e-3, 3.162e-3, 3.981e-3, 5.012e-3, 6.310e-3, 7.943e-3,
+	1.000e-2, 1.259e-2, 1.585e-2, 1.995e-2, 2.512e-2, 3.162e-2, 3.981e-2, 5.012e-2, 6.310e-2, 7.943e-2,
+	1.000e-1, 1.259e-1, 1.585e-1, 1.995e-1, 2.512e-1, 3.162e-1, 3.981e-1, 5.012e-1, 6.310e-1, 7.943e-1,
+	1.000e+0
+};
+const double STEPS_VALUES[] = {
+    1.000e+8, 7.943e+7, 6.310e+7, 5.012e+7, 3.981e+7, 3.162e+7, 2.512e+7, 1.995e+7, 1.585e+7, 1.259e+7,
+	1.000e+7, 7.943e+6, 6.310e+6, 5.012e+6, 3.981e+6, 3.162e+6, 2.512e+6, 1.995e+6, 1.585e+6, 1.259e+6,
+	1.000e+6, 7.943e+5, 6.310e+5, 5.012e+5, 3.981e+5, 3.162e+5, 2.512e+5, 1.995e+5, 1.585e+5, 1.259e+5,
+	1.000e+5, 7.943e+4, 6.310e+4, 5.012e+4, 3.981e+4, 3.162e+4, 2.512e+4, 1.995e+4, 1.585e+4, 1.259e+4,
+	1.000e+4, 7.943e+3, 6.310e+3, 5.012e+3, 3.981e+3, 3.162e+3, 2.512e+3, 1.995e+3, 1.585e+3, 1.259e+3,
+	1.000e+3, 7.943e+2, 6.310e+2, 5.012e+2, 3.981e+2, 3.162e+2, 2.512e+2, 1.995e+2, 1.585e+2, 1.259e+2,
+	1.000e+2, 7.943e+1, 6.310e+1, 5.012e+1, 3.981e+1, 3.162e+1, 2.512e+1, 1.995e+1, 1.585e+1, 1.259e+1,
+	1.000e+1, 7.943e+0, 6.310e+0, 5.012e+0, 3.981e+0, 3.162e+0, 2.512e+0, 1.995e+0, 1.585e+0, 1.259e+0,
+	1.000e+0,
 };
 const int SPEED_COUNT = static_cast<int>(sizeof(SPEED_VALUES) / sizeof(SPEED_VALUES[0]));
-const int DEFAULT_SPEED_INDEX = 11;          // 5e-3 s / step
+const int DEFAULT_SPEED_INDEX = 20;          // 1e-6 s / step
 
 const int MAX_STEPS_PER_FRAME = 200000;
 const std::size_t EXPORT_BUFFER_LIMIT = 64 * 1024;
@@ -258,13 +277,18 @@ void drawView(sf::RenderTarget& target, const sf::Font& font, const Simulation& 
     panel.setOutlineColor(pal::PANEL_BORDER);
     target.draw(panel);
 
-    drawText(target, font, def.title, 16, pal::ACCENT, x + 14.0f, y + 7.0f);
-    drawTextRight(target, font, def.subtitle, 12, pal::TEXT_FAINT, x + w - 14.0f, y + 10.0f);
-    drawHRule(target, x + 14.0f, y + 32.0f, w - 28.0f, pal::PANEL_BORDER);
+    drawText(target, font, def.title, 16, pal::ACCENT, x + 14.0f, y + 12.0f);
+    {
+        std::ostringstream info;
+        info << def.subtitle << "   ·   缩放 " << std::fixed << std::setprecision(0)
+             << zoom * 100.0 << "%   ·   滚轮缩放";
+        drawTextRight(target, font, info.str(), 12, pal::TEXT_FAINT, x + w - 14.0f, y + 15.0f);
+    }
+    drawHRule(target, x + 14.0f, y + 40.0f, w - 28.0f, pal::PANEL_BORDER);
 
     // Clip the plot to the panel below its header.
-    const float clipTop = y + 33.0f;
-    const float clipH = h - 33.0f;
+    const float clipTop = y + 41.0f;
+    const float clipH = h - 41.0f;
     sf::View clipView(sf::FloatRect(x, clipTop, w, clipH));
     const sf::Vector2u targetSize = target.getSize();
     clipView.setViewport(sf::FloatRect(x / static_cast<float>(targetSize.x),
@@ -277,7 +301,7 @@ void drawView(sf::RenderTarget& target, const sf::Font& font, const Simulation& 
     const float cy = clipTop + clipH / 2.0f;
     const float halfW = w / 2.0f;
     const float halfH = clipH / 2.0f;
-    const double pixelsPerAU = 250.0 * zoom;
+    const double pixelsPerAU = 100.0 * zoom;
 
     // Thin axes through the fixed central body.
     {
@@ -307,10 +331,10 @@ void drawView(sf::RenderTarget& target, const sf::Font& font, const Simulation& 
     drawTextRight(target, font, def.horizontalLabel, 11, pal::TEXT_FAINT, x + w - 12.0f, y + h - 22.0f);
 
     // Central body and planet: one plain disk each (no glow layers).
-    drawDisk(target, cx, cy, 5.5f, sf::Color(255, 198, 105));
+    drawDisk(target, cx, cy, 8.0f, sf::Color(255, 198, 105));
     const float px = cx + static_cast<float>(sim.state.r[def.horizontalAxis] * pixelsPerAU);
     const float py = cy - static_cast<float>(sim.state.r[def.verticalAxis] * pixelsPerAU);
-    drawDisk(target, px, py, 6.0f, sf::Color(77, 203, 255));
+    drawDisk(target, px, py, 9.0f, sf::Color(77, 203, 255));
 
     target.setView(target.getDefaultView());
 }
@@ -385,30 +409,30 @@ int main(int argc, char** argv) {
     window.setKeyRepeatEnabled(false);
 
     Simulation sim;
-    int dtIndex = DEFAULT_DT_INDEX;
-    int speedIndex = DEFAULT_SPEED_INDEX;
+    int dtIndex = DEFAULT_DT_INDEX, speedIndex = DEFAULT_SPEED_INDEX, viewIndex = 0, stepcount=0;
     sim.dt = DT_VALUES[dtIndex];
-    double speed = SPEED_VALUES[speedIndex];
+    double speed = SPEED_VALUES[speedIndex], timecount=1e-60, speeddet=0.0;
     double zoom = 1.0;
-    int viewIndex = 0;
+    const float VALUE_RIGHT = LEFT_W - 20.0f;
+	const float VALUE_Y[15]={20.0f,52.0f,77.0f,102.0f,127.0f,152.0f,182.0f,192.0f,224.0f,249.0f,279.0f,289.0f,321.0f,346.0f,370.0f};
 
     // ----- widgets (all on the right sidebar) ------------------------------
-    Button btnStart(916.0f, 304.0f, 132.0f, 44.0f, 18, font, toSf("开始"), pal::BUTTON_PRIMARY);
-    Button btnReset(1056.0f, 304.0f, 76.0f, 44.0f, 15, font, toSf("重置"), pal::BUTTON);
-    Button btnExport(1140.0f, 304.0f, 80.0f, 44.0f, 14, font, toSf("导出"), pal::BUTTON);
-    Button btnDtMinus(1112.0f, 362.0f, 50.0f, 30.0f, 18, font, toSf("-"), pal::BUTTON);
-    Button btnDtPlus(1170.0f, 362.0f, 50.0f, 30.0f, 18, font, toSf("+"), pal::BUTTON);
-    Button btnSpMinus(1112.0f, 402.0f, 50.0f, 30.0f, 18, font, toSf("-"), pal::BUTTON);
-    Button btnSpPlus(1170.0f, 402.0f, 50.0f, 30.0f, 18, font, toSf("+"), pal::BUTTON);
-    Button btnViewXY(916.0f, 218.0f, 96.0f, 34.0f, 14, font, toSf("XY 视图"), pal::BUTTON_PRIMARY);
-    Button btnViewXZ(1020.0f, 218.0f, 96.0f, 34.0f, 14, font, toSf("XZ 视图"), pal::BUTTON);
-    Button btnViewYZ(1124.0f, 218.0f, 96.0f, 34.0f, 14, font, toSf("YZ 视图"), pal::BUTTON);
+    Button btnStart(1380.0f, 570.0f, 160.0f, 44.0f, 18, font, toSf("开始"), pal::BUTTON_PRIMARY);
+    Button btnReset(1552.0f, 570.0f, 90.0f, 44.0f, 15, font, toSf("重置"), pal::BUTTON);
+    Button btnExport(1654.0f, 570.0f, 90.0f, 44.0f, 14, font, toSf("导出"), pal::BUTTON);
+    Button btnDtMinus(237.0f, VALUE_Y[3], 20.0f, 20.0f, 18, font, toSf("-"), pal::BUTTON);
+    Button btnDtPlus(265.0f, VALUE_Y[3], 20.0f, 20.0f, 18, font, toSf("+"), pal::BUTTON);
+    Button btnSpPlus(237.0f, VALUE_Y[4], 20.0f, 20.0f, 18, font, toSf("-"), pal::BUTTON);
+    Button btnSpMinus(265.0f, VALUE_Y[4], 20.0f, 20.0f, 18, font, toSf("+"), pal::BUTTON);
+    Button btnViewXY(1382.0f, 470.0f, 108.0f, 38.0f, 14, font, toSf("XY 视图"), pal::BUTTON_PRIMARY);
+    Button btnViewXZ(1508.0f, 470.0f, 108.0f, 38.0f, 14, font, toSf("XZ 视图"), pal::BUTTON);
+    Button btnViewYZ(1634.0f, 470.0f, 108.0f, 38.0f, 14, font, toSf("YZ 视图"), pal::BUTTON);
 
-    const float colX[3] = {974.0f, 1058.0f, 1142.0f};
-    const float boxW = 78.0f, boxH = 26.0f;
+    const float colX[3] = {1432.0f, 1548.0f, 1664.0f};
+    const float boxW = 108.0f, boxH = 34.0f;
     std::array<InputBox, 6> boxes;
     for (int i = 0; i < 6; ++i) {
-        const float rowY = (i < 3) ? 114.0f : 146.0f;
+        const float rowY = (i < 3) ? 318.0f : 366.0f;
         boxes[i] = InputBox(colX[i % 3], rowY, boxW, boxH, 13, font);
     }
 
@@ -648,6 +672,13 @@ int main(int argc, char** argv) {
                 flushExportBuffer();
                 exportFile.flush();
             }
+            stepcount+=stepsThisFrame;
+            timecount+=frameSeconds;
+            if(stepcount*speed>1) {
+            	speeddet=stepcount/timecount;
+            	stepcount=0;
+            	timecount=1e-60;
+			}
         } else {
             accum = 0.0;
         }
@@ -663,153 +694,127 @@ int main(int argc, char** argv) {
         drawRect(window, 0.0f, 0.0f, LEFT_W, static_cast<float>(WIN_H), pal::SIDEBAR);
         drawRect(window, LEFT_W - 1.0f, 0.0f, 1.0f, static_cast<float>(WIN_H), pal::PANEL_BORDER);
 
-        drawText(window, font, "实时测量值", 20, pal::TEXT_MAIN, 18.0f, 13.0f);
-        drawText(window, font, "固定中心天体 · 三维轨道", 12, pal::ACCENT, 18.0f, 44.0f);
-        drawHRule(window, 18.0f, 66.0f, LEFT_W - 36.0f, pal::PANEL_BORDER);
-
-        drawText(window, font, "时间与能量", 13, pal::ACCENT_DIM, 18.0f, 78.0f);
-
         const double e = sim.energy();
         const double absErr = e - sim.energy0;
         const double relErr = sim.relativeError();
-        const float VALUE_RIGHT = LEFT_W - 18.0f;
-
+		
+        drawText(window, font, "时间与步长", 13, pal::ACCENT_DIM, 20.0f, VALUE_Y[0]);
         {
             std::ostringstream text;
             text << std::fixed << std::setprecision(6) << sim.t << " yr";
-            drawText(window, font, "时间 t", 14, pal::TEXT_DIM, 18.0f, 104.0f);
-            drawTextRight(window, font, text.str(), 15, pal::TEXT_MAIN, VALUE_RIGHT, 103.0f);
+            drawText(window, font, "时间 t", 14, pal::TEXT_DIM, 20.0f, VALUE_Y[1]);
+            drawText(window, font, text.str(), 15, pal::TEXT_MAIN, 100.0f, VALUE_Y[1]-1.0f);
         }
+	    {
+	        drawText(window, font, "积分步数", 13, pal::TEXT_DIM, 20.0f, VALUE_Y[2]);
+	        drawText(window, font, std::to_string(sim.steps), 14, pal::TEXT_MAIN, 100.0f, VALUE_Y[2]-1.0f);
+		}
+        {
+            std::ostringstream osDt, osSp;
+            osDt << std::scientific << std::setprecision(3) << sim.dt << " yr";
+            osSp << std::scientific << std::setprecision(3) << STEPS_VALUES[speedIndex];
+            drawText(window, font, "步长 dt", 13, pal::TEXT_DIM, 20.0f, VALUE_Y[3]);
+            drawText(window, font, osDt.str(), 13, pal::TEXT_MAIN, 100.0f, VALUE_Y[3]);
+            drawText(window, font, "每秒步数", 13, pal::TEXT_DIM, 20.0f, VALUE_Y[4]);
+            drawText(window, font, osSp.str(), 13, pal::TEXT_MAIN, 100.0f, VALUE_Y[4]);
+        }
+        {
+            std::ostringstream text;
+            text << std::scientific << std::setprecision(6) << speeddet;
+            drawText(window, font, "实际步数", 13, pal::TEXT_DIM, 20.0f, VALUE_Y[5]);
+            drawText(window, font, text.str(), 13, pal::TEXT_MAIN, 100.0f, VALUE_Y[5]-1.0f);
+        }
+        btnDtMinus.draw(window);
+        btnDtPlus.draw(window);
+        btnSpMinus.draw(window);
+        btnSpPlus.draw(window);
+        drawHRule(window, 20.0f, VALUE_Y[6], LEFT_W - 40.0f, pal::PANEL_BORDER);
+        
+        drawText(window, font, "能量", 13, pal::ACCENT_DIM, 20.0f, VALUE_Y[7]);
         {
             std::ostringstream text;
             text << std::fixed << std::setprecision(8) << e;
-            drawText(window, font, "能量 E", 14, pal::TEXT_DIM, 18.0f, 130.0f);
-            drawTextRight(window, font, text.str(), 15, pal::TEXT_MAIN, VALUE_RIGHT, 129.0f);
+            drawText(window, font, "能量 E", 14, pal::TEXT_DIM, 20.0f, VALUE_Y[8]);
+            drawTextRight(window, font, text.str(), 15, pal::TEXT_MAIN, VALUE_RIGHT-30.0f, VALUE_Y[8]-1.0f);
         }
         {
             const bool warn = std::isfinite(relErr) && std::fabs(relErr) > 1e-3;
-            drawText(window, font, "能量绝对误差 ΔE", 13, pal::TEXT_DIM, 18.0f, 156.0f);
-            drawTextRight(window, font, formatError(absErr), 14, warn ? pal::RED : pal::GREEN, VALUE_RIGHT, 155.0f);
-            drawText(window, font, "能量相对误差 ΔE/E0", 13, pal::TEXT_DIM, 18.0f, 182.0f);
-            drawTextRight(window, font, formatError(relErr), 14, warn ? pal::RED : pal::GREEN, VALUE_RIGHT, 181.0f);
+            drawText(window, font, "能量相对误差 ΔE/E0", 13, pal::TEXT_DIM, 20.0f, VALUE_Y[9]);
+            drawTextRight(window, font, formatError(relErr), 14, warn ? pal::RED : pal::GREEN, VALUE_RIGHT-30.0f, VALUE_Y[9]-1.0f);
         }
-        drawHRule(window, 18.0f, 204.0f, LEFT_W - 36.0f, pal::PANEL_BORDER);
+        drawHRule(window, 20.0f, VALUE_Y[10], LEFT_W - 40.0f, pal::PANEL_BORDER);
 
-        drawText(window, font, "位置 r  (AU)", 13, pal::ACCENT_DIM, 18.0f, 216.0f);
-        const char* posNames[3] = {"x", "y", "z"};
-        for (int k = 0; k < 3; ++k) {
-            std::ostringstream text;
-            text << std::fixed << std::setprecision(6) << sim.state.r[k];
-            drawText(window, font, posNames[k], 15, pal::TEXT_DIM, 18.0f, 244.0f + 24.0f * k);
-            drawTextRight(window, font, text.str(), 14, pal::TEXT_MAIN, VALUE_RIGHT, 243.0f + 24.0f * k);
-        }
-        drawHRule(window, 18.0f, 310.0f, LEFT_W - 36.0f, pal::PANEL_BORDER);
-
-        drawText(window, font, "速度 v  (AU/yr)", 13, pal::ACCENT_DIM, 18.0f, 322.0f);
-        const char* velNames[3] = {"vx", "vy", "vz"};
-        for (int k = 0; k < 3; ++k) {
-            std::ostringstream text;
-            text << std::fixed << std::setprecision(6) << sim.state.v[k];
-            drawText(window, font, velNames[k], 15, pal::TEXT_DIM, 18.0f, 350.0f + 24.0f * k);
-            drawTextRight(window, font, text.str(), 14, sf::Color(164, 222, 255), VALUE_RIGHT, 349.0f + 24.0f * k);
-        }
-        drawHRule(window, 18.0f, 416.0f, LEFT_W - 36.0f, pal::PANEL_BORDER);
-
-        drawText(window, font, "轨道即时量", 13, pal::ACCENT_DIM, 18.0f, 428.0f);
+        drawText(window, font, "位置 r  (AU)", 13, pal::ACCENT_DIM, 20.0f, VALUE_Y[11]);
+        drawText(window, font, "速度 v  (AU/yr)", 13, pal::ACCENT_DIM, 160.0f, VALUE_Y[11]);
+        drawText(window, font, "Planet", 13, pal::TEXT_DIM, 25.0f, VALUE_Y[12]);
         {
             std::ostringstream text;
-            text << std::fixed << std::setprecision(6) << sim.state.r.length() << " AU";
-            drawText(window, font, "半径 |r|", 13, pal::TEXT_DIM, 18.0f, 454.0f);
-            drawTextRight(window, font, text.str(), 14, pal::TEXT_MAIN, VALUE_RIGHT, 453.0f);
-        }
+            text << "r=(" << std::fixed << std::setprecision(6)
+                 << std::setw(10) << sim.state.r.x << ", " << std::setw(10) << sim.state.r.y << ", " << std::setw(10) << sim.state.r.z << ')';
+            drawText(window, font, text.str(), 13, pal::TEXT_MAIN, 25.0f, VALUE_Y[13]);
+    	}
         {
             std::ostringstream text;
-            text << std::fixed << std::setprecision(6) << sim.state.v.length() << " AU/yr";
-            drawText(window, font, "速率 |v|", 13, pal::TEXT_DIM, 18.0f, 478.0f);
-            drawTextRight(window, font, text.str(), 14, pal::TEXT_MAIN, VALUE_RIGHT, 477.0f);
+            text << "v=(" << std::fixed << std::setprecision(6)
+                 << std::setw(10) << sim.state.v.x << ", " << std::setw(10) << sim.state.v.y << ", " << std::setw(10) << sim.state.v.z << ')';
+            drawText(window, font, text.str(), 13, sf::Color(164, 222, 255), 25.0f, VALUE_Y[14]);
         }
-        {
-            drawText(window, font, "积分步数", 13, pal::TEXT_DIM, 18.0f, 502.0f);
-            drawTextRight(window, font, std::to_string(sim.steps), 14, pal::TEXT_MAIN, VALUE_RIGHT, 501.0f);
-        }
-
-        drawHRule(window, 18.0f, 522.0f, LEFT_W - 36.0f, pal::PANEL_BORDER);
-        drawText(window, font, "单位：AU、yr、M_sun", 12, pal::TEXT_DIM, 18.0f, 538.0f);
-        drawText(window, font, "中心天体固定于坐标原点", 12, pal::TEXT_DIM, 18.0f, 558.0f);
-        drawText(window, font, "Yoshida4 · 每步 4 次引力计算", 12, pal::TEXT_DIM, 18.0f, 578.0f);
 
         // ===== centre: one view ============================================
-        drawText(window, font, "轨道投影视图", 18, pal::TEXT_MAIN, VIEW_X, 12.0f);
-        {
-            std::ostringstream osZoom;
-            osZoom << "缩放 " << std::fixed << std::setprecision(0) << zoom * 100.0 << "% · 滚轮缩放";
-            drawTextRight(window, font, osZoom.str(), 12, pal::TEXT_DIM, VIEW_X + VIEW_W, 17.0f);
-        }
         drawView(window, font, sim, viewIndex, zoom, VIEW_X, VIEW_Y, VIEW_W, VIEW_H);
 
         // ===== right sidebar: all controls =================================
         drawRect(window, RIGHT_X, 0.0f, RIGHT_W, static_cast<float>(WIN_H), pal::SIDEBAR);
         drawRect(window, RIGHT_X, 0.0f, 1.0f, static_cast<float>(WIN_H), pal::PANEL_BORDER);
 
-        drawText(window, font, "控制与输入", 20, pal::TEXT_MAIN, 916.0f, 13.0f);
-        drawText(window, font, "初始条件 · 视图 · 积分 · 导出", 12, pal::ACCENT, 916.0f, 44.0f);
-        drawHRule(window, 916.0f, 66.0f, RIGHT_W - 32.0f, pal::PANEL_BORDER);
+        drawText(window, font, "控制与输入", 20, pal::TEXT_MAIN, 1352.0f, 19.0f);
+        drawText(window, font, "初始条件 · 视图 · 积分 · 导出", 12, pal::ACCENT, 1352.0f, 65.0f);
+        drawHRule(window, 1352.0f, 98.0f, RIGHT_W - 40.0f, pal::PANEL_BORDER);
 
-        drawText(window, font, "初始条件（修改后按 Enter 应用）", 13, pal::ACCENT_DIM, 916.0f, 78.0f);
+        drawHRule(window, 1352.0f, 244.0f, RIGHT_W - 40.0f, pal::PANEL_BORDER);
+
+        drawText(window, font, "初始条件（修改后按 Enter 应用）", 13, pal::ACCENT_DIM, 1352.0f, 264.0f);
         const char* colNames[3] = {"x", "y", "z"};
         for (int c = 0; c < 3; ++c) {
-            drawTextCentered(window, font, colNames[c], 11, pal::TEXT_FAINT, colX[c] + boxW / 2.0f, 98.0f);
+            drawTextCentered(window, font, colNames[c], 11, pal::TEXT_FAINT, colX[c] + boxW / 2.0f, 294.0f);
         }
-        drawText(window, font, "位置 r0", 13, pal::TEXT_DIM, 916.0f, 119.0f);
-        drawText(window, font, "速度 v0", 13, pal::TEXT_DIM, 916.0f, 151.0f);
+        drawText(window, font, "位置 r0", 13, pal::TEXT_DIM, 1352.0f, 326.0f);
+        drawText(window, font, "速度 v0", 13, pal::TEXT_DIM, 1352.0f, 374.0f);
         for (int i = 0; i < 6; ++i) boxes[i].draw(window);
-        drawHRule(window, 916.0f, 184.0f, RIGHT_W - 32.0f, pal::PANEL_BORDER);
+        drawHRule(window, 1352.0f, 424.0f, RIGHT_W - 40.0f, pal::PANEL_BORDER);
 
-        drawText(window, font, "视图切换（V 键循环）", 13, pal::ACCENT_DIM, 916.0f, 196.0f);
+        drawText(window, font, "视图切换（V 键循环）", 13, pal::ACCENT_DIM, 1352.0f, 444.0f);
         btnViewXY.draw(window);
         btnViewXZ.draw(window);
         btnViewYZ.draw(window);
-        drawHRule(window, 916.0f, 268.0f, RIGHT_W - 32.0f, pal::PANEL_BORDER);
+        drawHRule(window, 1352.0f, 526.0f, RIGHT_W - 40.0f, pal::PANEL_BORDER);
 
-        drawText(window, font, "积分控制", 13, pal::ACCENT_DIM, 916.0f, 280.0f);
+        drawText(window, font, "积分控制", 13, pal::ACCENT_DIM, 1352.0f, 546.0f);
         btnStart.draw(window);
         btnReset.draw(window);
         btnExport.draw(window);
-        {
-            std::ostringstream osDt, osSp;
-            osDt << std::scientific << std::setprecision(3) << sim.dt << " yr";
-            osSp << std::scientific << std::setprecision(3) << speed << " s";
-            drawText(window, font, "步长 dt", 13, pal::TEXT_DIM, 916.0f, 369.0f);
-            drawText(window, font, osDt.str(), 13, pal::TEXT_MAIN, 980.0f, 369.0f);
-            drawText(window, font, "每步用时", 13, pal::TEXT_DIM, 916.0f, 409.0f);
-            drawText(window, font, osSp.str(), 13, pal::TEXT_MAIN, 980.0f, 409.0f);
-        }
-        btnDtMinus.draw(window);
-        btnDtPlus.draw(window);
-        btnSpMinus.draw(window);
-        btnSpPlus.draw(window);
-        drawHRule(window, 916.0f, 444.0f, RIGHT_W - 32.0f, pal::PANEL_BORDER);
+        drawHRule(window, 1352.0f, 634.0f, RIGHT_W - 40.0f, pal::PANEL_BORDER);
 
-        drawText(window, font, "数据导出", 13, pal::ACCENT_DIM, 916.0f, 456.0f);
+        drawText(window, font, "数据导出", 13, pal::ACCENT_DIM, 1352.0f, 654.0f);
         {
             const bool exporting = exportFile.is_open();
             drawText(window, font, exporting ? "导出状态：开启（按步批量写入）" : "导出状态：关闭",
-                     13, exporting ? pal::AMBER : pal::TEXT_DIM, 916.0f, 482.0f);
+                     13, exporting ? pal::AMBER : pal::TEXT_DIM, 1352.0f, 692.0f);
         }
         {
             const bool exporting = exportFile.is_open();
             const std::string line = exportFileName.empty() ? "尚未导出任何文件" : ("文件：" + exportFileName);
             drawText(window, font, line, 11,
                      exporting ? pal::AMBER : (exportFileName.empty() ? pal::TEXT_FAINT : pal::TEXT_DIM),
-                     916.0f, 504.0f);
+                     1352.0f, 720.0f);
         }
-        drawText(window, font, message, 12, messageIsError ? pal::RED : pal::GREEN, 916.0f, 524.0f);
+        drawText(window, font, message, 12, messageIsError ? pal::RED : pal::GREEN, 1352.0f, 748.0f);
 
-        drawHRule(window, 916.0f, 544.0f, RIGHT_W - 32.0f, pal::PANEL_BORDER);
-        drawText(window, font, "空格：开始 / 暂停    R：重置", 11, pal::TEXT_DIM, 916.0f, 556.0f);
-        drawText(window, font, "V：切换视图    滚轮：缩放视图", 11, pal::TEXT_DIM, 916.0f, 574.0f);
-        drawText(window, font, "导出开启后逐步写入 orbit_data_*.csv", 11, pal::TEXT_DIM, 916.0f, 592.0f);
-        drawText(window, font, "正常模拟不存历史，只保留当前状态", 11, pal::TEXT_FAINT, 916.0f, 610.0f);
+        drawHRule(window, 1352.0f, 786.0f, RIGHT_W - 40.0f, pal::PANEL_BORDER);
+        drawText(window, font, "空格：开始 / 暂停    R：重置", 11, pal::TEXT_DIM, 1352.0f, 806.0f);
+        drawText(window, font, "V：切换视图    滚轮：缩放视图", 11, pal::TEXT_DIM, 1352.0f, 834.0f);
+        drawText(window, font, "导出开启后逐步写入 orbit_data_*.csv", 11, pal::TEXT_DIM, 1352.0f, 862.0f);
+        drawText(window, font, "正常模拟不存历史，只保留当前状态", 11, pal::TEXT_FAINT, 1352.0f, 890.0f);
 
         window.display();
     }
