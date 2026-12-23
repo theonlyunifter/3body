@@ -4,7 +4,7 @@ name=3body
 Type=1
 Ver=2
 ObjFiles=
-Includes=C:\SFML-My\include
+Includes=C:\SFML-My\include;S:\chatbox\3body\include
 Libs=C:\SFML-My\lib
 PrivateResource=
 ResourceIncludes=
@@ -29,7 +29,7 @@ IncludeVersionInfo=0
 SupportXPThemes=0
 CompilerSet=1
 CompilerSettings=0;0;0;0;0;0;3;0;0;0;0;0;0;0;0;0;0;0;1;0;0;0;0;0;0;0
-UnitCount=3
+UnitCount=5
 
 [VersionInfo]
 Major=1
@@ -51,7 +51,7 @@ AutoIncBuildNr=0
 SyncProduct=1
 
 [Unit2]
-FileName=constcal.h
+FileName=3bdgraph.cpp
 CompileCpp=1
 Folder=
 Compile=1
@@ -71,7 +71,27 @@ OverrideBuildCmd=0
 BuildCmd=
 
 [Unit3]
-FileName=3bdgraph.cpp
+FileName=include\univ\3bdgraph.h
+CompileCpp=1
+Folder=
+Compile=1
+Link=1
+Priority=1000
+OverrideBuildCmd=0
+BuildCmd=
+
+[Unit4]
+FileName=include\univ\constcal.h
+CompileCpp=1
+Folder=
+Compile=1
+Link=1
+Priority=1000
+OverrideBuildCmd=0
+BuildCmd=
+
+[Unit5]
+FileName=include\univ\symplectic.h
 CompileCpp=1
 Folder=
 Compile=1

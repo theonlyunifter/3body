@@ -1,10 +1,10 @@
 // Headless checks for the Yoshida 4th-order symplectic integrator.
 // Build (from the project root):
-//   g++ -std=c++14 -O2 -I. tests/test_symplectic.cpp -o tests/test_symplectic.exe
+//   g++ -std=c++14 -O2 -Iinclude tests/test_symplectic.cpp -o tests/test_symplectic.exe
 // Run:
 //   tests/test_symplectic.exe
 
-#include "symplectic.h"
+#include "univ/symplectic.h"
 
 #include <algorithm>
 #include <cmath>

@@ -15,7 +15,7 @@ if not exist "%SFML_ROOT%\include\SFML\Graphics.hpp" (
 
 echo [build] compiler   : %CXX%
 echo [build] SFML root  : %SFML_ROOT%
-"%CXX%" -std=c++14 -O2 -Wall -Wextra -finput-charset=UTF-8 -I. -I"%SFML_ROOT%\include" 3bd.cpp -o 3body.exe -L"%SFML_ROOT%\lib" -lsfml-graphics -lsfml-window -lsfml-system
+"%CXX%" -std=c++14 -O2 -Wall -Wextra -finput-charset=UTF-8 -I. -Iinclude -I"%SFML_ROOT%\include" 3bd.cpp -o 3body.exe -L"%SFML_ROOT%\lib" -lsfml-graphics -lsfml-window -lsfml-system
 if errorlevel 1 (
     echo [build] compiling 3bd.cpp failed.
     exit /b 1
@@ -23,7 +23,7 @@ if errorlevel 1 (
 echo [build] built 3body.exe
 
 if not exist tests mkdir tests
-"%CXX%" -std=c++14 -O2 -I. tests\test_symplectic.cpp -o tests\test_symplectic.exe
+"%CXX%" -std=c++14 -O2 -I. -Iinclude tests\test_symplectic.cpp -o tests\test_symplectic.exe
 if errorlevel 1 (
     echo [build] compiling tests\test_symplectic.cpp failed.
     exit /b 1

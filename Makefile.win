@@ -1,41 +1,31 @@
 # Project: 3body
-#
-# Clean MinGW-w64 / TDM-GCC makefile for the repaired 3-D Kepler viewer.
-# The old makefile referenced 3bdgraph.cpp (which is now present), used stale
-# object files and pointed at a boilerplate set of include paths.  This one only
-# needs g++ and SFML 2.5.x.
-#
-# Usage from this folder (with the compiler and make on PATH):
-#   mingw32-make -f Makefile.win
-# If the compiler is not on PATH:
-#   mingw32-make -f Makefile.win "CXX=D:/.../TDM-GCC-64/bin/g++.exe"
-#
-# SFML is expected at C:/SFML-My by default; override SFML_ROOT if needed.
+# Makefile created by Embarcadero Dev-C++ 6.3
 
-CXX        = g++
-SFML_ROOT  = C:/SFML-My
-CXXFLAGS   = -std=c++14 -O2 -Wall -Wextra -finput-charset=UTF-8
-CPPFLAGS   = -I. -I$(SFML_ROOT)/include
-LDFLAGS    = -L$(SFML_ROOT)/lib -lsfml-graphics -lsfml-window -lsfml-system
-BIN        = 3body.exe
-OBJ        = 3bd.o 3bdgraph.o
+CPP      = g++.exe -D__DEBUG__
+CC       = gcc.exe -D__DEBUG__
+WINDRES  = windres.exe
+OBJ      = 3bd.o 3bdgraph.o
+LINKOBJ  = 3bd.o 3bdgraph.o
+LIBS     = -L"D:/LenovoSoftstore/Install/embarcadero dev c++/Dev-Cpp/TDM-GCC-64/lib" -L"D:/LenovoSoftstore/Install/embarcadero dev c++/Dev-Cpp/TDM-GCC-64/x86_64-w64-mingw32/lib" -static-libgcc -L"C:/SFML-My/lib" -lsfml-graphics -lsfml-window -lsfml-system -g3
+INCS     = -I"D:/LenovoSoftstore/Install/embarcadero dev c++/Dev-Cpp/TDM-GCC-64/include" -I"D:/LenovoSoftstore/Install/embarcadero dev c++/Dev-Cpp/TDM-GCC-64/x86_64-w64-mingw32/include" -I"D:/LenovoSoftstore/Install/embarcadero dev c++/Dev-Cpp/TDM-GCC-64/lib/gcc/x86_64-w64-mingw32/9.2.0/include" -I"C:/SFML-My/include" -I"S:/chatbox/3body/include"
+CXXINCS  = -I"D:/LenovoSoftstore/Install/embarcadero dev c++/Dev-Cpp/TDM-GCC-64/include" -I"D:/LenovoSoftstore/Install/embarcadero dev c++/Dev-Cpp/TDM-GCC-64/x86_64-w64-mingw32/include" -I"D:/LenovoSoftstore/Install/embarcadero dev c++/Dev-Cpp/TDM-GCC-64/lib/gcc/x86_64-w64-mingw32/9.2.0/include" -I"D:/LenovoSoftstore/Install/embarcadero dev c++/Dev-Cpp/TDM-GCC-64/lib/gcc/x86_64-w64-mingw32/9.2.0/include/c++" -I"C:/SFML-My/include" -I"S:/chatbox/3body/include"
+BIN      = 3body.exe
+CXXFLAGS = $(CXXINCS) -O3 -g3 -std=c++14
+CFLAGS   = $(INCS) -O3 -g3
+DEL      = D:\LenovoSoftstore\Install\embarcadero dev c++\Dev-Cpp\devcpp.exe INTERNAL_DEL
 
-.PHONY: all clean test
+.PHONY: all all-before all-after clean clean-custom
 
-all: $(BIN)
+all: all-before $(BIN) all-after
+
+clean: clean-custom
+	${DEL} $(OBJ) $(BIN)
 
 $(BIN): $(OBJ)
-	"$(CXX)" $(OBJ) -o $(BIN) $(LDFLAGS)
+	$(CPP) $(LINKOBJ) -o $(BIN) $(LIBS)
 
-3bd.o: 3bd.cpp 3bdgraph.h constcal.h symplectic.h
-	"$(CXX)" -c 3bd.cpp -o 3bd.o $(CPPFLAGS) $(CXXFLAGS)
+3bd.o: 3bd.cpp
+	$(CPP) -c 3bd.cpp -o 3bd.o $(CXXFLAGS)
 
-3bdgraph.o: 3bdgraph.cpp 3bdgraph.h
-	"$(CXX)" -c 3bdgraph.cpp -o 3bdgraph.o $(CPPFLAGS) $(CXXFLAGS)
-
-test: tests/test_symplectic.cpp symplectic.h constcal.h
-	"$(CXX)" -std=c++14 -O2 -I. tests/test_symplectic.cpp -o tests/test_symplectic.exe
-	tests/test_symplectic.exe
-
-clean:
-	-del /Q $(OBJ) $(BIN) tests/test_symplectic.exe 2>NUL
+3bdgraph.o: 3bdgraph.cpp
+	$(CPP) -c 3bdgraph.cpp -o 3bdgraph.o $(CXXFLAGS)
