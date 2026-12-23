@@ -1,0 +1,41 @@
+# Project: 3body
+#
+# Clean MinGW-w64 / TDM-GCC makefile for the repaired 3-D Kepler viewer.
+# The old makefile referenced 3bdgraph.cpp (which is now present), used stale
+# object files and pointed at a boilerplate set of include paths.  This one only
+# needs g++ and SFML 2.5.x.
+#
+# Usage from this folder (with the compiler and make on PATH):
+#   mingw32-make -f Makefile.win
+# If the compiler is not on PATH:
+#   mingw32-make -f Makefile.win "CXX=D:/.../TDM-GCC-64/bin/g++.exe"
+#
+# SFML is expected at C:/SFML-My by default; override SFML_ROOT if needed.
+
+CXX        = g++
+SFML_ROOT  = C:/SFML-My
+CXXFLAGS   = -std=c++14 -O2 -Wall -Wextra -finput-charset=UTF-8
+CPPFLAGS   = -I. -I$(SFML_ROOT)/include
+LDFLAGS    = -L$(SFML_ROOT)/lib -lsfml-graphics -lsfml-window -lsfml-system
+BIN        = 3body.exe
+OBJ        = 3bd.o 3bdgraph.o
+
+.PHONY: all clean test
+
+all: $(BIN)
+
+$(BIN): $(OBJ)
+	"$(CXX)" $(OBJ) -o $(BIN) $(LDFLAGS)
+
+3bd.o: 3bd.cpp 3bdgraph.h constcal.h symplectic.h
+	"$(CXX)" -c 3bd.cpp -o 3bd.o $(CPPFLAGS) $(CXXFLAGS)
+
+3bdgraph.o: 3bdgraph.cpp 3bdgraph.h
+	"$(CXX)" -c 3bdgraph.cpp -o 3bdgraph.o $(CPPFLAGS) $(CXXFLAGS)
+
+test: tests/test_symplectic.cpp symplectic.h constcal.h
+	"$(CXX)" -std=c++14 -O2 -I. tests/test_symplectic.cpp -o tests/test_symplectic.exe
+	tests/test_symplectic.exe
+
+clean:
+	-del /Q $(OBJ) $(BIN) tests/test_symplectic.exe 2>NUL
