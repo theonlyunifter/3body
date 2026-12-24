@@ -29,5 +29,11 @@ if errorlevel 1 (
     exit /b 1
 )
 echo [build] built tests\test_symplectic.exe
-echo [build] OK. Run 3body.exe, or run tests\test_symplectic.exe for the numerical checks.
+"%CXX%" -std=c++14 -O2 -I. -Iinclude tests\test_threebody.cpp -o tests\test_threebody.exe
+if errorlevel 1 (
+    echo [build] compiling tests\test_threebody.cpp failed.
+    exit /b 1
+)
+echo [build] built tests\test_threebody.exe
+echo [build] OK. Run 3body.exe, or run the tests in tests\ for the numerical checks.
 exit /b 0

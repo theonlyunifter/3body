@@ -1,14 +1,17 @@
 // ===========================================================================
-//  3-D Kepler orbit viewer -- compact template version
+//  3-D three-star + test-planet viewer
 //
-//  One planet moves in the field of a fixed central body at the origin.  The
-//  integrator is the 4th-order symplectic Yoshida composition (symplectic.h);
-//  the state is three-dimensional (x, y, z).
+//  Star 1, Star 2 and Star 3 are three massive bodies moving under their
+//  mutual Newtonian gravity.  Planet is a massless test particle: it feels
+//  all three stars but exerts no gravitational force on them and has no mass
+//  input, momentum or energy contribution.  The integrator is the 4th-order
+//  symplectic Yoshida composition applied to the extended system (threebody.h).
 //
 //  Window layout
-//    left sidebar  : live measurements only (time, energies, r, v, ...)
+//    left sidebar  : live measurements only (time, energy, r and v of all four)
 //    centre        : ONE orthographic view, switchable between XY, XZ and YZ
-//    right sidebar : all inputs, buttons and status messages
+//    right sidebar : three stellar masses, initial conditions of all four
+//                    bodies, velocity tools, views, integration and export
 //
 //  While running normally the program keeps only the current state (r, v, t,
 //  energy0) -- no trail and no time-series are accumulated.  CSV recording is
@@ -36,23 +39,21 @@
 #include "univ/3bdgraph.h"
 #include "univ/constcal.h"
 #include "univ/symplectic.h"
+#include "univ/threebody.h"
 
 namespace {
 
 // ---------------------------------------------------------------------------
 //  Window layout
 // ---------------------------------------------------------------------------
-const unsigned int WIN_W = 1792, WIN_H = 1000;
-const float LEFT_W = 300.0f, RIGHT_W = 460.0f, RIGHT_X = 1332.0f;
+const unsigned int WIN_W = 1852, WIN_H = 1000;
+const float LEFT_W = 300.0f, RIGHT_W = 520.0f, RIGHT_X = 1332.0f;
 const float VIEW_X = 316.0f, VIEW_Y = 0.0f, VIEW_W = 1000.0f, VIEW_H = 1000.0f;
 
 // ---------------------------------------------------------------------------
-//  Physics / numerical settings
+//  Numerical settings.  The built-in hierarchical four-body state and the
+//  three stellar masses live in include/univ/threebody.h (make_default_system).
 // ---------------------------------------------------------------------------
-const double MU = G;                         // central mass = 1 solar mass
-const Vec3 DEFAULT_R(0.80, 0.50, 0.30);      // AU
-const Vec3 DEFAULT_V(-2.60, 5.30, -1.90);    // AU/yr
-
 // dt values in years (ascending).  Default: 2e-3 yr.
 const double DT_VALUES[] = {
     1.000e-8, 1.585e-8, 2.512e-8, 3.981e-8, 6.310e-8, 1.000e-7, 1.585e-7, 2.512e-7, 3.981e-7, 6.310e-7, 1.000e-6, 1.585e-6, 2.512e-6, 3.981e-6, 6.310e-6, 
@@ -177,8 +178,8 @@ void drawDisk(sf::RenderTarget& target, float cx, float cy, float radius, sf::Co
 //  Simulation state (only the current state is kept)
 // ---------------------------------------------------------------------------
 struct Simulation {
-    OrbitState state;
-    Vec3 initialR, initialV;
+    ThreeBodyState state, initial;
+    ThreeMasses mass;
     double dt = 2e-3;
     double t = 0.0;
     double energy0 = 0.0;
@@ -186,9 +187,17 @@ struct Simulation {
     bool running = false;
     bool diverged = false;
 
-    Simulation() : state(DEFAULT_R, DEFAULT_V), initialR(DEFAULT_R), initialV(DEFAULT_V) { reset(); }
+    Simulation() {
+        const threebody::DefaultSystem defaults = threebody::make_default_system();
+        initial = defaults.state;
+        mass = defaults.masses;
+        reset();
+    }
 
-    double energy() const { return specific_energy(state.r, state.v, MU); }
+    // Total COM-frame energy of the three massive stars: kinetic energy of all
+    // three about their common COM plus the sum of all three mutual potentials.
+    // Massless Planet is not part of either term.
+    double energy() const { return threebody::energy_com(state, mass); }
     double absoluteError() const { return energy() - energy0; }
 
     double relativeError() const {
@@ -197,22 +206,27 @@ struct Simulation {
         return delta / energy0;
     }
 
+    Vec3 comVelocity() const { return threebody::center_of_mass_velocity(state, mass); }
+    bool hasZeroComVelocity() const { return threebody::has_zero_com_velocity(state, mass); }
+
     void reset() {
-        state = OrbitState(initialR, initialV);
+        state = initial;
         t = 0.0;
         steps = 0;
-        energy0 = specific_energy(initialR, initialV, MU);
+        energy0 = threebody::energy_com(initial, mass);
         running = false;
         diverged = false;
     }
 
-    // One Yoshida4 step: only r, v, t and step count are updated.  No trail and
-    // no energy history are stored.
+    // One Yoshida4 step: the three stars recoil under their mutual gravity and
+    // Planet follows their combined field without any back-reaction.  No trail
+    // and no energy history are stored.
     void advance() {
-        OrbitState next = state;
-        symplectic::yoshida4_step(next, dt, MU);
-        if (!(std::isfinite(next.r.x) && std::isfinite(next.r.y) && std::isfinite(next.r.z) &&
-              std::isfinite(next.v.x) && std::isfinite(next.v.y) && std::isfinite(next.v.z))) {
+        ThreeBodyState next = state;
+        threebody::yoshida4_step(next, dt, mass);
+        const double separation = threebody::minimum_separation(next);
+        if (!threebody::is_finite_state(next) || !(separation > 0.0) || !std::isfinite(separation) ||
+            !std::isfinite(threebody::energy_com(next, mass))) {
             diverged = true;
             running = false;
             return;
@@ -223,27 +237,46 @@ struct Simulation {
     }
 };
 
-std::string formatInputValue(double value) {
+std::string formatInputValue(double value, bool zeroSmall = false) {
+    if (value == 0.0 || (zeroSmall && std::fabs(value) < 1e-14)) value = 0.0; // no negative zero/round-off noise
     std::ostringstream oss;
     oss.unsetf(std::ios::floatfield);
-    oss << std::setprecision(6) << value;
+    oss << std::setprecision(10) << value;
     return oss.str();
 }
 
+const char* CSV_HEADER =
+    "step,t,s1x,s1y,s1z,s1vx,s1vy,s1vz,s2x,s2y,s2z,s2vx,s2vy,s2vz,"
+    "s3x,s3y,s3z,s3vx,s3vy,s3vz,px,py,pz,pvx,pvy,pvz,"
+    "energy,energy0,abs_error,rel_error,dt,m1,m2,m3\n";
+
 // Append one CSV row to the export batch buffer (only used while exporting).
+// s1*=Star 1, s2*=Star 2, s3*=Star 3, p*=Planet.  The masses are m1,m2,m3 for
+// the three stars (Planet has none).  energy/energy0 are three-star COM energy.
 void appendCsvRow(std::string& buffer, const Simulation& sim) {
     const double e = sim.energy();
     const double e0 = sim.energy0;
     const double absError = e - e0;
     const double relError = sim.relativeError();
-    char row[512];
+    const OrbitState& s1 = sim.state.body[0];
+    const OrbitState& s2 = sim.state.body[1];
+    const OrbitState& s3 = sim.state.body[2];
+    const OrbitState& p = sim.state.body[3];
+    char row[2048];
     const int n = std::snprintf(
         row, sizeof(row),
-        "%lld,%.12g,%.12g,%.12g,%.12g,%.12g,%.12g,%.12g,%.17g,%.17g,%.17g,%.17g,%.12g\n",
+        "%lld,"
+        "%.17g,%.17g,%.17g,%.17g,%.17g,%.17g,%.17g,"
+        "%.17g,%.17g,%.17g,%.17g,%.17g,%.17g,%.17g,"
+        "%.17g,%.17g,%.17g,%.17g,%.17g,%.17g,%.17g,"
+        "%.17g,%.17g,%.17g,%.17g,%.17g,%.17g,%.17g,"
+        "%.17g,%.17g,%.17g,%.17g,%.17g\n",
         sim.steps, sim.t,
-        sim.state.r.x, sim.state.r.y, sim.state.r.z,
-        sim.state.v.x, sim.state.v.y, sim.state.v.z,
-        e, e0, absError, relError, sim.dt);
+        s1.r.x, s1.r.y, s1.r.z, s1.v.x, s1.v.y, s1.v.z,
+        s2.r.x, s2.r.y, s2.r.z, s2.v.x, s2.v.y, s2.v.z,
+        s3.r.x, s3.r.y, s3.r.z, s3.v.x, s3.v.y, s3.v.z,
+        p.r.x, p.r.y, p.r.z, p.v.x, p.v.y, p.v.z,
+        e, e0, absError, relError, sim.dt, sim.mass[0], sim.mass[1], sim.mass[2]);
     if (n > 0 && static_cast<std::size_t>(n) < sizeof(row)) buffer.append(row, static_cast<std::size_t>(n));
 }
 
@@ -303,7 +336,7 @@ void drawView(sf::RenderTarget& target, const sf::Font& font, const Simulation& 
     const float halfH = clipH / 2.0f;
     const double pixelsPerAU = 100.0 * zoom;
 
-    // Thin axes through the fixed central body.
+    // Thin coordinate axes through the world origin (the default COM).
     {
         sf::VertexArray axes(sf::Lines, 4);
         axes[0].position = sf::Vector2f(cx - halfW, cy);
@@ -330,11 +363,23 @@ void drawView(sf::RenderTarget& target, const sf::Font& font, const Simulation& 
     drawText(target, font, def.verticalLabel, 11, pal::TEXT_FAINT, x + 12.0f, clipTop + 6.0f);
     drawTextRight(target, font, def.horizontalLabel, 11, pal::TEXT_FAINT, x + w - 12.0f, y + h - 22.0f);
 
-    // Central body and planet: one plain disk each (no glow layers).
-    drawDisk(target, cx, cy, 8.0f, sf::Color(255, 198, 105));
-    const float px = cx + static_cast<float>(sim.state.r[def.horizontalAxis] * pixelsPerAU);
-    const float py = cy - static_cast<float>(sim.state.r[def.verticalAxis] * pixelsPerAU);
-    drawDisk(target, px, py, 9.0f, sf::Color(77, 203, 255));
+    // Each body is one plain disk at its own moving position (radius 2 px,
+    // the same size for all four; no glow layers, trails or other effects).
+    const struct DotDef {
+        int body;
+        sf::Color color;
+    } dots[4] = {
+        {0, sf::Color(77, 203, 255)},   // Star 1: blue
+        {1, sf::Color(255, 198, 105)},  // Star 2: gold
+        {2, sf::Color(240, 130, 255)},  // Star 3: violet
+        {3, sf::Color(130, 235, 170)}   // Planet: green
+    };
+    for (const DotDef& dot : dots) {
+        const Vec3& r = sim.state.body[dot.body].r;
+        const float px = cx + static_cast<float>(r[def.horizontalAxis] * pixelsPerAU);
+        const float py = cy - static_cast<float>(r[def.verticalAxis] * pixelsPerAU);
+        drawDisk(target, px, py, 2.0f, dot.color);
+    }
 
     target.setView(target.getDefaultView());
 }
@@ -416,24 +461,47 @@ int main(int argc, char** argv) {
     const float VALUE_RIGHT = LEFT_W - 20.0f;
 	const float VALUE_Y[15]={20.0f,52.0f,77.0f,102.0f,127.0f,152.0f,182.0f,192.0f,224.0f,249.0f,279.0f,289.0f,321.0f,346.0f,370.0f};
 
-    // ----- widgets (all on the right sidebar) ------------------------------
-    Button btnStart(1380.0f, 570.0f, 160.0f, 44.0f, 18, font, toSf("开始"), pal::BUTTON_PRIMARY);
-    Button btnReset(1552.0f, 570.0f, 90.0f, 44.0f, 15, font, toSf("重置"), pal::BUTTON);
-    Button btnExport(1654.0f, 570.0f, 90.0f, 44.0f, 14, font, toSf("导出"), pal::BUTTON);
+    // ----- widgets ---------------------------------------------------------
+    // Left: integration step-size controls.  Right: everything below.
+    const int BODY_COUNT = 4; // 0..2 stars, 3 massless Planet
+    const float LOWER_Y = 144.0f; // vertical offset making room for four bodies
+    const float ROW_TOP = 244.0f, ROW_PITCH = 35.0f, BODY_PITCH = 70.0f;
+    Button btnStart(1380.0f, 570.0f + LOWER_Y, 160.0f, 44.0f, 18, font, toSf("开始"), pal::BUTTON_PRIMARY);
+    Button btnReset(1552.0f, 570.0f + LOWER_Y, 90.0f, 44.0f, 15, font, toSf("重置"), pal::BUTTON);
+    Button btnExport(1654.0f, 570.0f + LOWER_Y, 90.0f, 44.0f, 14, font, toSf("导出"), pal::BUTTON);
     Button btnDtMinus(237.0f, VALUE_Y[3], 20.0f, 20.0f, 18, font, toSf("-"), pal::BUTTON);
     Button btnDtPlus(265.0f, VALUE_Y[3], 20.0f, 20.0f, 18, font, toSf("+"), pal::BUTTON);
     Button btnSpPlus(237.0f, VALUE_Y[4], 20.0f, 20.0f, 18, font, toSf("-"), pal::BUTTON);
     Button btnSpMinus(265.0f, VALUE_Y[4], 20.0f, 20.0f, 18, font, toSf("+"), pal::BUTTON);
-    Button btnViewXY(1382.0f, 470.0f, 108.0f, 38.0f, 14, font, toSf("XY 视图"), pal::BUTTON_PRIMARY);
-    Button btnViewXZ(1508.0f, 470.0f, 108.0f, 38.0f, 14, font, toSf("XZ 视图"), pal::BUTTON);
-    Button btnViewYZ(1634.0f, 470.0f, 108.0f, 38.0f, 14, font, toSf("YZ 视图"), pal::BUTTON);
+    Button btnViewXY(1382.0f, 470.0f + LOWER_Y, 108.0f, 38.0f, 14, font, toSf("XY 视图"), pal::BUTTON_PRIMARY);
+    Button btnViewXZ(1508.0f, 470.0f + LOWER_Y, 108.0f, 38.0f, 14, font, toSf("XZ 视图"), pal::BUTTON);
+    Button btnViewYZ(1634.0f, 470.0f + LOWER_Y, 108.0f, 38.0f, 14, font, toSf("YZ 视图"), pal::BUTTON);
 
-    const float colX[3] = {1432.0f, 1548.0f, 1664.0f};
-    const float boxW = 108.0f, boxH = 34.0f;
-    std::array<InputBox, 6> boxes;
-    for (int i = 0; i < 6; ++i) {
-        const float rowY = (i < 3) ? 318.0f : 366.0f;
-        boxes[i] = InputBox(colX[i % 3], rowY, boxW, boxH, 13, font);
+    // Right-side rows.  Columns are shared by the three-component fields.
+    const float colX[3] = {1416.0f, 1532.0f, 1648.0f};
+    const float boxW = 108.0f, boxH = 30.0f;
+    const float AUTO_X = 1764.0f, AUTO_W = 68.0f, AUTO_H = 30.0f;
+    std::vector<Button> btnAuto;
+    btnAuto.reserve(BODY_COUNT);
+    for (int b = 0; b < BODY_COUNT; ++b) {
+        btnAuto.emplace_back(AUTO_X, ROW_TOP + ROW_PITCH + b * BODY_PITCH,
+                             AUTO_W, AUTO_H, 12, font, toSf("自动调整"), pal::BUTTON);
+    }
+    Button btnShiftSpeed(1352.0f, 524.0f, 128.0f, 32.0f, 12, font, toSf("参考系平移"), pal::BUTTON);
+
+    // Field indices: 0..2 masses m1,m2,m3.  After that each of the four bodies
+    // owns r0 (3 fields) then v0 (3 fields), in S1,S2,S3,Planet order:
+    // r0 = 3+6b..5+6b, v0 = 6+6b..8+6b.  Planet has no mass field.
+    std::array<InputBox, 27> boxes;
+    for (int b = 0; b < BODY_COUNT; ++b) {
+        const float top = ROW_TOP + b * BODY_PITCH;
+        for (int c = 0; c < 3; ++c) {
+            boxes[3 + 6 * b + c] = InputBox(colX[c], top, boxW, boxH, 13, font);
+            boxes[6 + 6 * b + c] = InputBox(colX[c], top + ROW_PITCH, boxW, boxH, 13, font);
+        }
+    }
+    for (int c = 0; c < 3; ++c) {
+        boxes[c] = InputBox(colX[c], 148.0f, boxW, boxH, 13, font); // m1,m2,m3
     }
 
     // ----- state-holding variables for the UI ------------------------------
@@ -458,9 +526,14 @@ int main(int argc, char** argv) {
     updateViewButtons();
 
     auto refreshInputBoxes = [&]() {
-        for (int i = 0; i < 6; ++i) {
-            const double value = (i < 3) ? sim.initialR[i] : sim.initialV[i - 3];
-            boxes[i].setContent(toSf(formatInputValue(value)));
+        for (int i = 0; i < 3; ++i) {
+            boxes[i].setContent(toSf(formatInputValue(sim.mass[i])));
+        }
+        for (int b = 0; b < BODY_COUNT; ++b) {
+            for (int c = 0; c < 3; ++c) {
+                boxes[3 + 6 * b + c].setContent(toSf(formatInputValue(sim.initial.body[b].r[c], true)));
+                boxes[6 + 6 * b + c].setContent(toSf(formatInputValue(sim.initial.body[b].v[c], true)));
+            }
         }
     };
     auto flushExportBuffer = [&]() {
@@ -490,7 +563,7 @@ int main(int argc, char** argv) {
             return;
         }
         exportBuffer.reserve(EXPORT_BUFFER_LIMIT + 1024);
-        exportFile << "step,t,x,y,z,vx,vy,vz,energy,energy0,abs_error,rel_error,dt\n";
+        exportFile << CSV_HEADER;
         exportFile.flush();
         btnExport.setLabel(toSf("停止导出"));
         btnExport.setColor(pal::BUTTON_EXPORT_ON);
@@ -504,6 +577,10 @@ int main(int argc, char** argv) {
         if (run && sim.diverged) { // allow a fresh start after a failed run
             if (exportFile.is_open()) finishExport(false);
             sim.reset();
+        }
+        if (run && !sim.hasZeroComVelocity()) {
+            setMessage("当前不处于质心系，无法开始模拟", true);
+            return;
         }
         sim.running = run;
         btnStart.setLabel(toSf(run ? "暂停" : "开始"));
@@ -520,42 +597,60 @@ int main(int argc, char** argv) {
         setMessage("已重置到初始条件", false);
     };
 
-    // Attach the six initial-condition fields. Indices 0..2 are r0, 3..5 are v0.
-    for (int i = 0; i < 6; ++i) {
+    // Apply a complete initial state (either one edited field or a velocity
+    // adjustment), close any export using the old state and reset the run.
+    auto acceptInitialChange = [&](const ThreeBodyState& next, const ThreeMasses& nextMass,
+                                   const std::string& success) {
+        if (exportFile.is_open()) finishExport(false);
+        sim.initial = next;
+        sim.mass = nextMass;
+        sim.reset();
+        setRunning(false);
+        refreshInputBoxes();
+        if (sim.hasZeroComVelocity()) setMessage(success, false);
+        else setMessage(success + "；不处于质心系", true);
+    };
+
+    // Attach all 27 fields: three stellar masses, then r0/v0 of S1,S2,S3,P.
+    for (int i = 0; i < 27; ++i) {
         boxes[i].onSubmit = [&, i](const sf::String& content) {
+            const auto reject = [&](const std::string& why) {
+                setMessage(why, true);
+                refreshInputBoxes();
+                boxes[i].clearFocus();
+            };
             double value = 0.0;
             if (!parseNumber(content, value)) {
-                setMessage("输入无效：请输入有限数字", true);
-                refreshInputBoxes();
-                boxes[i].clearFocus();
+                reject("输入无效：请输入有限数字");
                 return;
             }
-            Vec3 r = sim.initialR;
-            Vec3 v = sim.initialV;
-            if (i < 3) r[i] = value;
-            else v[i - 3] = value;
+            ThreeBodyState next = sim.initial;
+            ThreeMasses nextMass = sim.mass;
+            if (i < 3) {
+                nextMass[i] = value;
+            } else {
+                const int k = i - 3;
+                const int body = k / 6;
+                const int offset = k % 6;
+                if (offset < 3) next.body[body].r[offset] = value;
+                else next.body[body].v[offset - 3] = value;
+            }
 
-            const double radius = r.length();
-            if (!std::isfinite(radius) || radius < 0.02) {
-                setMessage("输入无效：初始半径需 > 0.02 AU", true);
-                refreshInputBoxes();
-                boxes[i].clearFocus();
-                return;
-            }
-            if (!std::isfinite(v.x) || !std::isfinite(v.y) || !std::isfinite(v.z)) {
-                setMessage("输入无效：速度必须是有限数字", true);
-                refreshInputBoxes();
-                boxes[i].clearFocus();
+            if (!threebody::masses_valid(nextMass)) {
+                reject("输入无效：质量需为有限正数");
                 return;
             }
 
-            if (exportFile.is_open()) finishExport(false);
-            sim.initialR = r;
-            sim.initialV = v;
-            sim.reset();
-            setRunning(false);
-            refreshInputBoxes();
-            setMessage("初始条件已应用，模拟已重置", false);
+            const double separation = threebody::minimum_separation(next);
+            if (!std::isfinite(separation) || separation < 0.02) {
+                reject("输入无效：天体间距需 > 0.02 AU");
+                return;
+            }
+            if (!threebody::is_finite_state(next) || !std::isfinite(threebody::energy_com(next, nextMass))) {
+                reject("输入无效：质量或初始条件超出可计算范围");
+                return;
+            }
+            acceptInitialChange(next, nextMass, "初始条件已应用，模拟已重置");
         };
     }
     refreshInputBoxes();
@@ -607,6 +702,45 @@ int main(int argc, char** argv) {
                     applyReset();
                 } else if (btnExport.isClicked(event)) {
                     toggleExport();
+                } else if (btnAuto[0].isClicked(event) || btnAuto[1].isClicked(event) ||
+                           btnAuto[2].isClicked(event) || btnAuto[3].isClicked(event) ||
+                           btnShiftSpeed.isClicked(event)) {
+                    // Like the input fields, the velocity tools act on the
+                    // initial state only while the simulation is paused.
+                    if (!sim.running) {
+                        int autoBody = -1;
+                        for (int b = 0; b < BODY_COUNT; ++b) {
+                            if (btnAuto[b].isClicked(event)) autoBody = b;
+                        }
+                        const bool shiftAll = btnShiftSpeed.isClicked(event);
+                        ThreeBodyState next = sim.initial;
+                        if (autoBody >= 0 && autoBody < 3) {
+                            threebody::adjust_velocity_for_zero_com(next, sim.mass, autoBody);
+                        } else if (autoBody == 3) {
+                            threebody::adjust_planet_velocity_to_com_frame(next, sim.mass);
+                        } else if (shiftAll) {
+                            threebody::shift_velocities_to_zero_com(next, sim.mass);
+                        }
+                        const bool finite = threebody::is_finite_state(next) &&
+                                            std::isfinite(threebody::energy_com(next, sim.mass));
+                        if (!finite) {
+                            setMessage("速度调整失败：数值超出范围", true);
+                        } else if (autoBody >= 0) {
+                            if (autoBody < 3 && !threebody::has_zero_com_velocity(next, sim.mass)) {
+                                setMessage("速度调整失败：数值超出范围", true);
+                            } else {
+                                static const char* autoMessages[4] = {
+                                    "S1 速度已自动调整", "S2 速度已自动调整",
+                                    "S3 速度已自动调整", "Planet 速度已自动调整"
+                                };
+                                acceptInitialChange(next, sim.mass, autoMessages[autoBody]);
+                            }
+                        } else if (shiftAll && threebody::has_zero_com_velocity(next, sim.mass)) {
+                            acceptInitialChange(next, sim.mass, "已自动调整至质心系");
+                        } else {
+                            setMessage("速度调整失败：数值超出范围", true);
+                        }
+                    }
                 } else if (btnDtMinus.isClicked(event)) {
                     if (dtIndex > 0) {
                         --dtIndex;
@@ -690,12 +824,11 @@ int main(int argc, char** argv) {
         // ----- draw ---------------------------------------------------------
         window.clear(pal::BG);
 
-        // ===== left sidebar: measurements only =============================
+        // ===== left sidebar =============================
         drawRect(window, 0.0f, 0.0f, LEFT_W, static_cast<float>(WIN_H), pal::SIDEBAR);
         drawRect(window, LEFT_W - 1.0f, 0.0f, 1.0f, static_cast<float>(WIN_H), pal::PANEL_BORDER);
 
         const double e = sim.energy();
-        const double absErr = e - sim.energy0;
         const double relErr = sim.relativeError();
 		
         drawText(window, font, "时间与步长", 13, pal::ACCENT_DIM, 20.0f, VALUE_Y[0]);
@@ -746,24 +879,29 @@ int main(int argc, char** argv) {
 
         drawText(window, font, "位置 r  (AU)", 13, pal::ACCENT_DIM, 20.0f, VALUE_Y[11]);
         drawText(window, font, "速度 v  (AU/yr)", 13, pal::ACCENT_DIM, 160.0f, VALUE_Y[11]);
-        drawText(window, font, "Planet", 13, pal::TEXT_DIM, 25.0f, VALUE_Y[12]);
-        {
-            std::ostringstream text;
-            text << "r=(" << std::fixed << std::setprecision(6)
-                 << std::setw(10) << sim.state.r.x << ", " << std::setw(10) << sim.state.r.y << ", " << std::setw(10) << sim.state.r.z << ')';
-            drawText(window, font, text.str(), 13, pal::TEXT_MAIN, 25.0f, VALUE_Y[13]);
-    	}
-        {
-            std::ostringstream text;
-            text << "v=(" << std::fixed << std::setprecision(6)
-                 << std::setw(10) << sim.state.v.x << ", " << std::setw(10) << sim.state.v.y << ", " << std::setw(10) << sim.state.v.z << ')';
-            drawText(window, font, text.str(), 13, sf::Color(164, 222, 255), 25.0f, VALUE_Y[14]);
+        const char* bodyNames[BODY_COUNT] = {"Star 1", "Star 2", "Star 3", "Planet"};
+        for (int b = 0; b < BODY_COUNT; ++b) {
+            const OrbitState& body = sim.state.body[b];
+            const float labelY = 321.0f + 75.0f * b;
+            drawText(window, font, bodyNames[b], 13, pal::TEXT_DIM, 25.0f, labelY);
+            {
+                std::ostringstream text;
+                text << "r=(" << std::fixed << std::setprecision(6)
+                     << std::setw(10) << body.r.x << ", " << std::setw(10) << body.r.y << ", " << std::setw(10) << body.r.z << ')';
+                drawText(window, font, text.str(), 13, pal::TEXT_MAIN, 25.0f, labelY + 25.0f);
+            }
+            {
+                std::ostringstream text;
+                text << "v=(" << std::fixed << std::setprecision(6)
+                     << std::setw(10) << body.v.x << ", " << std::setw(10) << body.v.y << ", " << std::setw(10) << body.v.z << ')';
+                drawText(window, font, text.str(), 13, sf::Color(164, 222, 255), 25.0f, labelY + 49.0f);
+            }
         }
 
         // ===== centre: one view ============================================
         drawView(window, font, sim, viewIndex, zoom, VIEW_X, VIEW_Y, VIEW_W, VIEW_H);
 
-        // ===== right sidebar: all controls =================================
+        // ===== right sidebar: controls =================================
         drawRect(window, RIGHT_X, 0.0f, RIGHT_W, static_cast<float>(WIN_H), pal::SIDEBAR);
         drawRect(window, RIGHT_X, 0.0f, 1.0f, static_cast<float>(WIN_H), pal::PANEL_BORDER);
 
@@ -771,50 +909,56 @@ int main(int argc, char** argv) {
         drawText(window, font, "初始条件 · 视图 · 积分 · 导出", 12, pal::ACCENT, 1352.0f, 65.0f);
         drawHRule(window, 1352.0f, 98.0f, RIGHT_W - 40.0f, pal::PANEL_BORDER);
 
-        drawHRule(window, 1352.0f, 244.0f, RIGHT_W - 40.0f, pal::PANEL_BORDER);
+        drawText(window, font, "质量（太阳质量）", 13, pal::ACCENT_DIM, 1352.0f, 110.0f);
+        const char* massNames[3] = {"Star 1 m1", "Star 2 m2", "Star 3 m3"};
+        for (int c = 0; c < 3; ++c) {
+            drawTextCentered(window, font, massNames[c], 11, pal::TEXT_FAINT, colX[c] + boxW / 2.0f, 132.0f);
+            boxes[c].draw(window);
+        }
+        drawHRule(window, 1352.0f, 190.0f, RIGHT_W - 40.0f, pal::PANEL_BORDER);
 
-        drawText(window, font, "初始条件（修改后按 Enter 应用）", 13, pal::ACCENT_DIM, 1352.0f, 264.0f);
+        drawText(window, font, "初始条件（修改后按 Enter 应用）", 13, pal::ACCENT_DIM, 1352.0f, 206.0f);
         const char* colNames[3] = {"x", "y", "z"};
         for (int c = 0; c < 3; ++c) {
-            drawTextCentered(window, font, colNames[c], 11, pal::TEXT_FAINT, colX[c] + boxW / 2.0f, 294.0f);
+            drawTextCentered(window, font, colNames[c], 11, pal::TEXT_FAINT, colX[c] + boxW / 2.0f, 226.0f);
         }
-        drawText(window, font, "位置 r0", 13, pal::TEXT_DIM, 1352.0f, 326.0f);
-        drawText(window, font, "速度 v0", 13, pal::TEXT_DIM, 1352.0f, 374.0f);
-        for (int i = 0; i < 6; ++i) boxes[i].draw(window);
-        drawHRule(window, 1352.0f, 424.0f, RIGHT_W - 40.0f, pal::PANEL_BORDER);
+        const char* shortNames[4] = {"S1", "S2", "S3", "P"};
+        for (int b = 0; b < BODY_COUNT; ++b) {
+            const float top = ROW_TOP + b * BODY_PITCH;
+            drawText(window, font, std::string(shortNames[b]) + " r0", 13, pal::TEXT_DIM, 1352.0f, top + 8.0f);
+            drawText(window, font, std::string(shortNames[b]) + " v0", 13, pal::TEXT_DIM, 1352.0f, top + ROW_PITCH + 8.0f);
+        }
+        for (int i = 0; i < 27; ++i) boxes[i].draw(window);
+        for (int b = 0; b < BODY_COUNT; ++b) btnAuto[b].draw(window);
+        btnShiftSpeed.draw(window);
+        drawHRule(window, 1352.0f, 568.0f, RIGHT_W - 40.0f, pal::PANEL_BORDER);
 
-        drawText(window, font, "视图切换（V 键循环）", 13, pal::ACCENT_DIM, 1352.0f, 444.0f);
+        drawText(window, font, "视图切换（V 键循环）", 13, pal::ACCENT_DIM, 1352.0f, 444.0f + LOWER_Y);
         btnViewXY.draw(window);
         btnViewXZ.draw(window);
         btnViewYZ.draw(window);
-        drawHRule(window, 1352.0f, 526.0f, RIGHT_W - 40.0f, pal::PANEL_BORDER);
+        drawHRule(window, 1352.0f, 526.0f + LOWER_Y, RIGHT_W - 40.0f, pal::PANEL_BORDER);
 
-        drawText(window, font, "积分控制", 13, pal::ACCENT_DIM, 1352.0f, 546.0f);
+        drawText(window, font, "积分控制", 13, pal::ACCENT_DIM, 1352.0f, 546.0f + LOWER_Y);
         btnStart.draw(window);
         btnReset.draw(window);
         btnExport.draw(window);
-        drawHRule(window, 1352.0f, 634.0f, RIGHT_W - 40.0f, pal::PANEL_BORDER);
+        drawHRule(window, 1352.0f, 634.0f + LOWER_Y, RIGHT_W - 40.0f, pal::PANEL_BORDER);
 
-        drawText(window, font, "数据导出", 13, pal::ACCENT_DIM, 1352.0f, 654.0f);
+        drawText(window, font, "数据导出", 13, pal::ACCENT_DIM, 1352.0f, 654.0f + LOWER_Y);
         {
             const bool exporting = exportFile.is_open();
             drawText(window, font, exporting ? "导出状态：开启（按步批量写入）" : "导出状态：关闭",
-                     13, exporting ? pal::AMBER : pal::TEXT_DIM, 1352.0f, 692.0f);
+                     13, exporting ? pal::AMBER : pal::TEXT_DIM, 1352.0f, 692.0f + LOWER_Y);
         }
         {
             const bool exporting = exportFile.is_open();
             const std::string line = exportFileName.empty() ? "尚未导出任何文件" : ("文件：" + exportFileName);
             drawText(window, font, line, 11,
                      exporting ? pal::AMBER : (exportFileName.empty() ? pal::TEXT_FAINT : pal::TEXT_DIM),
-                     1352.0f, 720.0f);
+                     1352.0f, 720.0f + LOWER_Y);
         }
-        drawText(window, font, message, 12, messageIsError ? pal::RED : pal::GREEN, 1352.0f, 748.0f);
-
-        drawHRule(window, 1352.0f, 786.0f, RIGHT_W - 40.0f, pal::PANEL_BORDER);
-        drawText(window, font, "空格：开始 / 暂停    R：重置", 11, pal::TEXT_DIM, 1352.0f, 806.0f);
-        drawText(window, font, "V：切换视图    滚轮：缩放视图", 11, pal::TEXT_DIM, 1352.0f, 834.0f);
-        drawText(window, font, "导出开启后逐步写入 orbit_data_*.csv", 11, pal::TEXT_DIM, 1352.0f, 862.0f);
-        drawText(window, font, "正常模拟不存历史，只保留当前状态", 11, pal::TEXT_FAINT, 1352.0f, 890.0f);
+        drawText(window, font, message, 12, messageIsError ? pal::RED : pal::GREEN, 1352.0f, 748.0f + LOWER_Y);
 
         window.display();
     }

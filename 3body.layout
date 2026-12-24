@@ -1,10 +1,10 @@
 [Editors]
-Order=0,1,2,4,3
+Order=0,1,2,4,3,5
 Focused=0
 [Editor_0]
-CursorCol=50
-CursorRow=725
-TopLine=700
+CursorCol=37
+CursorRow=376
+TopLine=358
 LeftChar=1
 [Editor_1]
 CursorCol=16
@@ -24,5 +24,10 @@ LeftChar=1
 [Editor_4]
 CursorCol=2
 CursorRow=82
-TopLine=45
+TopLine=44
+LeftChar=1
+[Editor_5]
+CursorCol=1
+CursorRow=1
+TopLine=108
 LeftChar=1
