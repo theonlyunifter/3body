@@ -19,6 +19,10 @@
 //
 //      dv_P/dt = sum_i G m_i (r_i - r_P) / (|r_i - r_P|^2 + epsilon^2)^(3/2).
 //
+//  In addition, a weak "gravitational cage" acts on Planet only: whenever
+//  |r_P| > 10 AU it adds an acceleration toward the origin of magnitude
+//  50 (|r_P| - 10)^3 AU/yr^2.  Stars never feel this term.
+//
 //  Plummer softening with one positive length epsilon replaces every 1/r^2
 //  force by r/(r^2+epsilon^2)^(3/2).  It is finite at coincidence (zero
 //  acceleration there) and is the exact negative gradient of the softened U.
@@ -64,7 +68,9 @@ namespace threebody {
 constexpr int STAR_COUNT = 3;
 constexpr int PLANET_INDEX = 3;
 constexpr double COM_ZERO_REL_TOL = 1e-9;
-constexpr double SOFTENING_ETA = 1.0;
+constexpr double SOFTENING_ETA = 2.0;
+constexpr double CAGE_RADIUS_AU = 10.0;
+constexpr double CAGE_STRENGTH = 50.0;
 
 // Step-adaptive Plummer softening length (AU).  dt is in years.  Using dt^2
 // makes the length independent of the forward/backward sign of dt.
@@ -178,8 +184,22 @@ inline double minimum_separation(const ThreeBodyState& s) noexcept {
     return best;
 }
 
-// Acceleration of the massless test particle from all three stars.  There is
-// no term from Planet back on any star.
+// Additional acceleration that confines Planet only.  For r=|r_P|>10 AU it
+// points toward the origin with magnitude 50*(r-10)^3 AU/yr^2; it is exactly
+// zero at and inside 10 AU.  Its potential outside the cage is 12.5*(r-10)^4.
+inline Vec3 cage_acceleration(const Vec3& planetPosition) noexcept {
+    const double r2 = planetPosition.length_squared();
+    if (!std::isfinite(r2) || r2 <= CAGE_RADIUS_AU * CAGE_RADIUS_AU) return Vec3();
+    const double r = std::sqrt(r2);
+    if (!(r > CAGE_RADIUS_AU)) return Vec3();
+    const double excess = r - CAGE_RADIUS_AU;
+    const double magnitude = CAGE_STRENGTH * excess * excess * excess;
+    return planetPosition * (-magnitude / r);
+}
+
+// Acceleration of the massless test particle from all three softened star
+// fields plus the origin-centred cage.  There is no term from Planet back on
+// any star.
 inline Vec3 planet_acceleration(const ThreeBodyState& s, const ThreeMasses& m, double epsilon) noexcept {
     Vec3 acceleration;
     const double epsilon2 = epsilon * epsilon;
@@ -190,7 +210,7 @@ inline Vec3 planet_acceleration(const ThreeBodyState& s, const ThreeMasses& m, d
         if (!(softR2 > 0.0)) continue;
         acceleration += d * (G * m[i] / (softR2 * std::sqrt(softR2)));
     }
-    return acceleration;
+    return acceleration + cage_acceleration(s.body[PLANET_INDEX].r);
 }
 
 // ---------------------------------------------------------------------------

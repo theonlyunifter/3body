@@ -35,5 +35,11 @@ if errorlevel 1 (
     exit /b 1
 )
 echo [build] built tests\test_threebody.exe
+"%CXX%" -std=c++14 -O2 -I. -Iinclude tests\test_thermal.cpp -o tests\test_thermal.exe
+if errorlevel 1 (
+    echo [build] compiling tests\test_thermal.cpp failed.
+    exit /b 1
+)
+echo [build] built tests\test_thermal.exe
 echo [build] OK. Run 3body.exe, or run the tests in tests\ for the numerical checks.
 exit /b 0

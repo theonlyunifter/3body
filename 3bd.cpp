@@ -2,16 +2,18 @@
 //  3-D three-star + test-planet viewer
 //
 //  Star 1, Star 2 and Star 3 are three massive bodies moving under their
-//  mutual Newtonian gravity.  Planet is a massless test particle: it feels
-//  all three stars but exerts no gravitational force on them and has no mass
-//  input, momentum or energy contribution.  The integrator is the 4th-order
-//  symplectic Yoshida composition applied to the extended system (threebody.h).
+//  mutual Plummer-softened gravity (length tied to dt and total mass).
+//  Planet is a massless test particle: it feels all three star fields but
+//  exerts no gravitational force and has no mass, momentum or energy term.
+//  The 4th-order symplectic Yoshida composition is in threebody.h.  Per-star
+//  luminosity inputs give Planet's radiative-equilibrium temperature (thermal.h).
 //
 //  Window layout
-//    left sidebar  : live measurements only (time, energy, r and v of all four)
+//    left sidebar  : live measurements only (time, energy, Planet temperature,
+//                    r and v of all four bodies)
 //    centre        : ONE orthographic view, switchable between XY, XZ and YZ
-//    right sidebar : three stellar masses, initial conditions of all four
-//                    bodies, velocity tools, views, integration and export
+//    right sidebar : three stellar masses/luminosities, initial conditions of
+//                    all four bodies, velocity tools, views, integration/export
 //
 //  While running normally the program keeps only the current state (r, v, t,
 //  energy0) -- no trail and no time-series are accumulated.  CSV recording is
@@ -40,6 +42,8 @@
 #include "univ/constcal.h"
 #include "univ/symplectic.h"
 #include "univ/threebody.h"
+#include "univ/thermal.h"
+#include "univ/initial_data.h"
 
 namespace {
 
@@ -116,6 +120,12 @@ const sf::Color BUTTON_PAUSE(183, 92, 56);
 const sf::Color BUTTON_EXPORT_ON(135, 93, 36);
 } // namespace pal
 
+// Body order: Star 1, Star 2, Star 3, massless Planet.  Star colours are
+// computed from (mass, luminosity) through thermal::star_color(); Planet keeps
+// the existing fixed green.
+const char* BODY_NAMES[4] = {"Star 1", "Star 2", "Star 3", "Planet"};
+const sf::Color PLANET_GREEN(130, 235, 170);
+
 // ---------------------------------------------------------------------------
 //  Tiny UTF-8 / text helpers
 // ---------------------------------------------------------------------------
@@ -180,7 +190,8 @@ void drawDisk(sf::RenderTarget& target, float cx, float cy, float radius, sf::Co
 struct Simulation {
     ThreeBodyState state, initial;
     ThreeMasses mass;
-    double dt = 2e-3;
+    ThreeLuminosities luminosity;
+    double dt = DT_VALUES[DEFAULT_DT_INDEX];
     double t = 0.0;
     double energy0 = 0.0;
     long long steps = 0;
@@ -191,13 +202,19 @@ struct Simulation {
         const threebody::DefaultSystem defaults = threebody::make_default_system();
         initial = defaults.state;
         mass = defaults.masses;
+        luminosity = thermal::default_luminosities();
         reset();
     }
 
+    // Step-adaptive Plummer softening length for the current dt and masses.
+    double softening() const { return threebody::softening_length(dt, mass); }
+
     // Total COM-frame energy of the three massive stars: kinetic energy of all
-    // three about their common COM plus the sum of all three mutual potentials.
-    // Massless Planet is not part of either term.
-    double energy() const { return threebody::energy_com(state, mass); }
+    // three about their common COM plus the sum of all three softened mutual
+    // potentials U(epsilon).  Massless Planet is not part of either term.
+    double energy() const { return threebody::energy_com(state, mass, softening()); }
+    // Instantaneous blackbody temperature of Planet from all three stars.
+    double temperature() const { return thermal::planet_temperature(state, luminosity); }
     double absoluteError() const { return energy() - energy0; }
 
     double relativeError() const {
@@ -213,20 +230,21 @@ struct Simulation {
         state = initial;
         t = 0.0;
         steps = 0;
-        energy0 = threebody::energy_com(initial, mass);
+        energy0 = threebody::energy_com(initial, mass, softening());
         running = false;
         diverged = false;
     }
 
-    // One Yoshida4 step: the three stars recoil under their mutual gravity and
-    // Planet follows their combined field without any back-reaction.  No trail
-    // and no energy history are stored.
+    // One Yoshida4 step: the three stars recoil under their mutual softened
+    // gravity (Plummer kernel with epsilon from dt and the total mass) and
+    // Planet follows their combined softened field without any back-reaction.
+    // Softening makes coincident positions finite.  No trail/history is stored.
     void advance() {
         ThreeBodyState next = state;
+        const double epsilon = softening();
         threebody::yoshida4_step(next, dt, mass);
-        const double separation = threebody::minimum_separation(next);
-        if (!threebody::is_finite_state(next) || !(separation > 0.0) || !std::isfinite(separation) ||
-            !std::isfinite(threebody::energy_com(next, mass))) {
+        if (!threebody::is_finite_state(next) ||
+            !std::isfinite(threebody::energy_com(next, mass, epsilon))) {
             diverged = true;
             running = false;
             return;
@@ -236,6 +254,19 @@ struct Simulation {
         ++steps;
     }
 };
+
+// Planck-derived star colour (mass -> radius -> surface T -> blackbody RGB).
+// Planet keeps its existing green.  A zero-luminosity star emits no visible
+// blackbody light; use a dim neutral grey so its dot and legend stay legible.
+sf::Color bodyColor(const Simulation& sim, int body) {
+    if (body == 3) return PLANET_GREEN;
+    const thermal::Rgb c = thermal::star_color(sim.mass[body], sim.luminosity[body]);
+    const auto byte = [](double v) {
+        return static_cast<sf::Uint8>(std::lround(std::max(0.0, std::min(1.0, v)) * 255.0));
+    };
+    if (c.r == 0.0 && c.g == 0.0 && c.b == 0.0) return sf::Color(86, 90, 100);
+    return sf::Color(byte(c.r), byte(c.g), byte(c.b));
+}
 
 std::string formatInputValue(double value, bool zeroSmall = false) {
     if (value == 0.0 || (zeroSmall && std::fabs(value) < 1e-14)) value = 0.0; // no negative zero/round-off noise
@@ -248,7 +279,7 @@ std::string formatInputValue(double value, bool zeroSmall = false) {
 const char* CSV_HEADER =
     "step,t,s1x,s1y,s1z,s1vx,s1vy,s1vz,s2x,s2y,s2z,s2vx,s2vy,s2vz,"
     "s3x,s3y,s3z,s3vx,s3vy,s3vz,px,py,pz,pvx,pvy,pvz,"
-    "energy,energy0,abs_error,rel_error,dt,m1,m2,m3\n";
+    "energy,energy0,abs_error,rel_error,dt,m1,m2,m3,temperature,l1,l2,l3\n";
 
 // Append one CSV row to the export batch buffer (only used while exporting).
 // s1*=Star 1, s2*=Star 2, s3*=Star 3, p*=Planet.  The masses are m1,m2,m3 for
@@ -270,13 +301,14 @@ void appendCsvRow(std::string& buffer, const Simulation& sim) {
         "%.17g,%.17g,%.17g,%.17g,%.17g,%.17g,%.17g,"
         "%.17g,%.17g,%.17g,%.17g,%.17g,%.17g,%.17g,"
         "%.17g,%.17g,%.17g,%.17g,%.17g,%.17g,%.17g,"
-        "%.17g,%.17g,%.17g,%.17g,%.17g\n",
+        "%.17g,%.17g,%.17g,%.17g,%.17g,%.17g,%.17g,%.17g,%.17g\n",
         sim.steps, sim.t,
         s1.r.x, s1.r.y, s1.r.z, s1.v.x, s1.v.y, s1.v.z,
         s2.r.x, s2.r.y, s2.r.z, s2.v.x, s2.v.y, s2.v.z,
         s3.r.x, s3.r.y, s3.r.z, s3.v.x, s3.v.y, s3.v.z,
         p.r.x, p.r.y, p.r.z, p.v.x, p.v.y, p.v.z,
-        e, e0, absError, relError, sim.dt, sim.mass[0], sim.mass[1], sim.mass[2]);
+        e, e0, absError, relError, sim.dt, sim.mass[0], sim.mass[1], sim.mass[2],
+        sim.temperature(), sim.luminosity[0], sim.luminosity[1], sim.luminosity[2]);
     if (n > 0 && static_cast<std::size_t>(n) < sizeof(row)) buffer.append(row, static_cast<std::size_t>(n));
 }
 
@@ -358,27 +390,40 @@ void drawView(sf::RenderTarget& target, const sf::Font& font, const Simulation& 
         ring.setOutlineColor(pal::GRID);
         target.draw(ring);
     }
-
+    if (referenceRadius <= std::min(halfW, halfH) * 0.101f) {
+        sf::CircleShape largering(referenceRadius*10.0f, 64);
+        largering.setOrigin(referenceRadius*10.0f, referenceRadius*10.0f);
+        largering.setPosition(cx, cy);
+        largering.setFillColor(sf::Color::Transparent);
+        largering.setOutlineThickness(1.0f);
+        largering.setOutlineColor(pal::GRID);
+        target.draw(largering);
+    }
     // Axis hints in the corners of the plot area.
     drawText(target, font, def.verticalLabel, 11, pal::TEXT_FAINT, x + 12.0f, clipTop + 6.0f);
     drawTextRight(target, font, def.horizontalLabel, 11, pal::TEXT_FAINT, x + w - 12.0f, y + h - 22.0f);
 
+    sf::Color colors[4];
+    for (int b = 0; b < 4; ++b) colors[b] = bodyColor(sim, b);
+
     // Each body is one plain disk at its own moving position (radius 2 px,
     // the same size for all four; no glow layers, trails or other effects).
-    const struct DotDef {
-        int body;
-        sf::Color color;
-    } dots[4] = {
-        {0, sf::Color(77, 203, 255)},   // Star 1: blue
-        {1, sf::Color(255, 198, 105)},  // Star 2: gold
-        {2, sf::Color(240, 130, 255)},  // Star 3: violet
-        {3, sf::Color(130, 235, 170)}   // Planet: green
-    };
-    for (const DotDef& dot : dots) {
-        const Vec3& r = sim.state.body[dot.body].r;
+    for (int b = 0; b < 4; ++b) {
+        const Vec3& r = sim.state.body[b].r;
         const float px = cx + static_cast<float>(r[def.horizontalAxis] * pixelsPerAU);
         const float py = cy - static_cast<float>(r[def.verticalAxis] * pixelsPerAU);
-        drawDisk(target, px, py, 2.0f, dot.color);
+        drawDisk(target, px, py, 2.0f, colors[b]);
+    }
+
+    // Four names in their body colours, in the lower-left corner of the view.
+    float legendX = x + 16.0f;
+    const float legendY = y + h - 26.0f;
+    for (int b = 0; b < 4; ++b) {
+        drawDisk(target, legendX + 4.0f, legendY + 8.0f, 3.0f, colors[b]);
+        sf::Text label = makeText(font, BODY_NAMES[b], 12, colors[b]);
+        label.setPosition(legendX + 13.0f, legendY);
+        target.draw(label);
+        legendX += 13.0f + label.getLocalBounds().width + 22.0f;
     }
 
     target.setView(target.getDefaultView());
@@ -424,14 +469,33 @@ std::string formatError(double value) {
     return oss.str();
 }
 
+std::string formatTemperature(double value) {
+    if (std::isnan(value) || value < 0.0) return "n/a";
+    if (std::isinf(value)) return "inf K";
+    std::ostringstream oss;
+    if (value >= 73.15 && value <= 1073.15) {
+        oss << std::fixed << std::setprecision(2) << value-273.15 << " °C";
+    } else if (value >= 1.0e6 || (value > 0.0 && value < 0.01)) {
+        oss << std::scientific << std::setprecision(3) << value << " K";
+    } else {
+        oss << std::fixed << std::setprecision(2) << value << " K";
+    }
+    return oss.str();
+}
+
 } // namespace
 
 // ===========================================================================
 //  main
 // ===========================================================================
 int main(int argc, char** argv) {
-    (void)argc;
-
+    const std::string programPath = argc > 0 && argv[0] ? argv[0] : "";
+    std::vector<std::string> importPaths;
+    const std::size_t slash = programPath.find_last_of("\\/");
+    if (slash != std::string::npos) {
+        importPaths.push_back(programPath.substr(0, slash + 1) + "initial_data.txt");
+    }
+    importPaths.push_back("initial_data.txt");
     sf::Font font;
     if (!loadFont(font, argc > 0 ? argv[0] : "")) {
         std::cerr << "Cannot load fonts/fzkt.ttf.\n";
@@ -464,11 +528,13 @@ int main(int argc, char** argv) {
     // ----- widgets ---------------------------------------------------------
     // Left: integration step-size controls.  Right: everything below.
     const int BODY_COUNT = 4; // 0..2 stars, 3 massless Planet
-    const float LOWER_Y = 144.0f; // vertical offset making room for four bodies
-    const float ROW_TOP = 244.0f, ROW_PITCH = 35.0f, BODY_PITCH = 70.0f;
+    const float EXTRA_Y = 54.0f; // extra room for the luminosity entry row
+    const float LOWER_Y = 144.0f + EXTRA_Y;
+    const float ROW_TOP = 244.0f + EXTRA_Y, ROW_PITCH = 35.0f, BODY_PITCH = 70.0f;
     Button btnStart(1380.0f, 570.0f + LOWER_Y, 160.0f, 44.0f, 18, font, toSf("开始"), pal::BUTTON_PRIMARY);
     Button btnReset(1552.0f, 570.0f + LOWER_Y, 90.0f, 44.0f, 15, font, toSf("重置"), pal::BUTTON);
     Button btnExport(1654.0f, 570.0f + LOWER_Y, 90.0f, 44.0f, 14, font, toSf("导出"), pal::BUTTON);
+    Button btnImport(1758.0f, 570.0f + LOWER_Y, 74.0f, 44.0f, 14, font, toSf("导入"), pal::BUTTON);
     Button btnDtMinus(237.0f, VALUE_Y[3], 20.0f, 20.0f, 18, font, toSf("-"), pal::BUTTON);
     Button btnDtPlus(265.0f, VALUE_Y[3], 20.0f, 20.0f, 18, font, toSf("+"), pal::BUTTON);
     Button btnSpPlus(237.0f, VALUE_Y[4], 20.0f, 20.0f, 18, font, toSf("-"), pal::BUTTON);
@@ -487,12 +553,13 @@ int main(int argc, char** argv) {
         btnAuto.emplace_back(AUTO_X, ROW_TOP + ROW_PITCH + b * BODY_PITCH,
                              AUTO_W, AUTO_H, 12, font, toSf("自动调整"), pal::BUTTON);
     }
-    Button btnShiftSpeed(1352.0f, 524.0f, 128.0f, 32.0f, 12, font, toSf("参考系平移"), pal::BUTTON);
+    Button btnShiftSpeed(1352.0f, 524.0f + EXTRA_Y, 128.0f, 32.0f, 12, font, toSf("参考系平移"), pal::BUTTON);
 
-    // Field indices: 0..2 masses m1,m2,m3.  After that each of the four bodies
-    // owns r0 (3 fields) then v0 (3 fields), in S1,S2,S3,Planet order:
-    // r0 = 3+6b..5+6b, v0 = 6+6b..8+6b.  Planet has no mass field.
-    std::array<InputBox, 27> boxes;
+    // Field indices: 0..2 masses m1,m2,m3; 27..29 luminosities L1,L2,L3
+    // (solar luminosities).  Each of the four bodies owns r0 then v0 in
+    // S1,S2,S3,Planet order: r0 = 3+6b..5+6b, v0 = 6+6b..8+6b.
+    // Planet has neither a mass nor a luminosity field.
+    std::array<InputBox, 30> boxes;
     for (int b = 0; b < BODY_COUNT; ++b) {
         const float top = ROW_TOP + b * BODY_PITCH;
         for (int c = 0; c < 3; ++c) {
@@ -502,6 +569,7 @@ int main(int argc, char** argv) {
     }
     for (int c = 0; c < 3; ++c) {
         boxes[c] = InputBox(colX[c], 148.0f, boxW, boxH, 13, font); // m1,m2,m3
+        boxes[27 + c] = InputBox(colX[c], 148.0f + EXTRA_Y, boxW, boxH, 13, font); // L1,L2,L3
     }
 
     // ----- state-holding variables for the UI ------------------------------
@@ -528,6 +596,7 @@ int main(int argc, char** argv) {
     auto refreshInputBoxes = [&]() {
         for (int i = 0; i < 3; ++i) {
             boxes[i].setContent(toSf(formatInputValue(sim.mass[i])));
+            boxes[27 + i].setContent(toSf(formatInputValue(sim.luminosity[i])));
         }
         for (int b = 0; b < BODY_COUNT; ++b) {
             for (int c = 0; c < 3; ++c) {
@@ -611,8 +680,44 @@ int main(int argc, char** argv) {
         else setMessage(success + "；不处于质心系", true);
     };
 
-    // Attach all 27 fields: three stellar masses, then r0/v0 of S1,S2,S3,P.
-    for (int i = 0; i < 27; ++i) {
+    // Load the fixed-name text file beside the executable (or in the current
+    // working directory as a fallback).  Import is a complete replacement of
+    // masses, luminosities and all four initial (r0,v0) pairs.
+    auto importInitialData = [&]() {
+        InitialData incoming;
+        std::string error;
+        bool loaded = false;
+        for (const std::string& path : importPaths) {
+            std::ifstream probe(path.c_str());
+            if (!probe.good()) continue;
+            probe.close();
+            loaded = initialdata::load_initial_data_file(path, incoming, error);
+            break;
+        }
+        if (!loaded) {
+            if (error.empty()) setMessage("导入失败：未找到 initial_data.txt", true);
+            else setMessage("导入失败：" + error, true);
+            return;
+        }
+        const double epsilon = threebody::softening_length(sim.dt, incoming.masses);
+        if (!threebody::is_finite_state(incoming.state) ||
+            !std::isfinite(threebody::energy_com(incoming.state, incoming.masses, epsilon))) {
+            setMessage("导入失败：质量或初始条件超出可计算范围", true);
+            return;
+        }
+        if (exportFile.is_open()) finishExport(false);
+        sim.initial = incoming.state;
+        sim.mass = incoming.masses;
+        sim.luminosity = incoming.luminosities;
+        sim.reset();
+        setRunning(false);
+        refreshInputBoxes();
+        if (sim.hasZeroComVelocity()) setMessage("初始数据已导入", false);
+        else setMessage("初始数据已导入；不处于质心系", true);
+    };
+
+    // Attach all 30 fields: masses m1..m3, r0/v0 of S1,S2,S3,P, then L1..L3.
+    for (int i = 0; i < 30; ++i) {
         boxes[i].onSubmit = [&, i](const sf::String& content) {
             const auto reject = [&](const std::string& why) {
                 setMessage(why, true);
@@ -622,6 +727,16 @@ int main(int argc, char** argv) {
             double value = 0.0;
             if (!parseNumber(content, value)) {
                 reject("输入无效：请输入有限数字");
+                return;
+            }
+            if (i >= 27) {
+                if (!(value >= 0.0) || !std::isfinite(value)) {
+                    reject("输入无效：光度需为有限非负数");
+                    return;
+                }
+                sim.luminosity[i - 27] = value;
+                refreshInputBoxes();
+                setMessage("光度已应用", false);
                 return;
             }
             ThreeBodyState next = sim.initial;
@@ -641,12 +756,8 @@ int main(int argc, char** argv) {
                 return;
             }
 
-            const double separation = threebody::minimum_separation(next);
-            if (!std::isfinite(separation) || separation < 0.02) {
-                reject("输入无效：天体间距需 > 0.02 AU");
-                return;
-            }
-            if (!threebody::is_finite_state(next) || !std::isfinite(threebody::energy_com(next, nextMass))) {
+            const double epsilon = threebody::softening_length(sim.dt, nextMass);
+            if (!threebody::is_finite_state(next) || !std::isfinite(threebody::energy_com(next, nextMass, epsilon))) {
                 reject("输入无效：质量或初始条件超出可计算范围");
                 return;
             }
@@ -670,7 +781,7 @@ int main(int argc, char** argv) {
                 if (mx >= static_cast<int>(VIEW_X) && mx < static_cast<int>(VIEW_X + VIEW_W) &&
                     my >= static_cast<int>(VIEW_Y) && my < static_cast<int>(VIEW_Y + VIEW_H)) {
                     zoom *= std::pow(1.1, static_cast<double>(event.mouseWheelScroll.delta));
-                    zoom = std::max(0.35, std::min(2.5, zoom));
+                    zoom = std::max(0.01, std::min(10.0, zoom));
                 }
             }
 
@@ -702,6 +813,8 @@ int main(int argc, char** argv) {
                     applyReset();
                 } else if (btnExport.isClicked(event)) {
                     toggleExport();
+                } else if (btnImport.isClicked(event)) {
+                    importInitialData();
                 } else if (btnAuto[0].isClicked(event) || btnAuto[1].isClicked(event) ||
                            btnAuto[2].isClicked(event) || btnAuto[3].isClicked(event) ||
                            btnShiftSpeed.isClicked(event)) {
@@ -721,8 +834,9 @@ int main(int argc, char** argv) {
                         } else if (shiftAll) {
                             threebody::shift_velocities_to_zero_com(next, sim.mass);
                         }
+                        const double epsilon = threebody::softening_length(sim.dt, sim.mass);
                         const bool finite = threebody::is_finite_state(next) &&
-                                            std::isfinite(threebody::energy_com(next, sim.mass));
+                                            std::isfinite(threebody::energy_com(next, sim.mass, epsilon));
                         if (!finite) {
                             setMessage("速度调整失败：数值超出范围", true);
                         } else if (autoBody >= 0) {
@@ -745,6 +859,7 @@ int main(int argc, char** argv) {
                     if (dtIndex > 0) {
                         --dtIndex;
                         sim.dt = DT_VALUES[dtIndex];
+                        sim.energy0 = sim.energy(); // new dt => new softening length/Hamiltonian
                         std::ostringstream oss;
                         oss << "步长 dt = " << std::scientific << std::setprecision(2) << sim.dt << " yr";
                         setMessage(oss.str(), false);
@@ -753,6 +868,7 @@ int main(int argc, char** argv) {
                     if (dtIndex < DT_COUNT - 1) {
                         ++dtIndex;
                         sim.dt = DT_VALUES[dtIndex];
+                        sim.energy0 = sim.energy(); // new dt => new softening length/Hamiltonian
                         std::ostringstream oss;
                         oss << "步长 dt = " << std::scientific << std::setprecision(2) << sim.dt << " yr";
                         setMessage(oss.str(), false);
@@ -830,6 +946,7 @@ int main(int argc, char** argv) {
 
         const double e = sim.energy();
         const double relErr = sim.relativeError();
+        const double temp = sim.temperature();
 		
         drawText(window, font, "时间与步长", 13, pal::ACCENT_DIM, 20.0f, VALUE_Y[0]);
         {
@@ -875,14 +992,19 @@ int main(int argc, char** argv) {
             drawText(window, font, "能量相对误差 ΔE/E0", 13, pal::TEXT_DIM, 20.0f, VALUE_Y[9]);
             drawTextRight(window, font, formatError(relErr), 14, warn ? pal::RED : pal::GREEN, VALUE_RIGHT-30.0f, VALUE_Y[9]-1.0f);
         }
-        drawHRule(window, 20.0f, VALUE_Y[10], LEFT_W - 40.0f, pal::PANEL_BORDER);
 
-        drawText(window, font, "位置 r  (AU)", 13, pal::ACCENT_DIM, 20.0f, VALUE_Y[11]);
-        drawText(window, font, "速度 v  (AU/yr)", 13, pal::ACCENT_DIM, 160.0f, VALUE_Y[11]);
+        drawHRule(window, 20.0f, VALUE_Y[10], LEFT_W - 40.0f, pal::PANEL_BORDER);
+        drawText(window, font, "温度", 13, pal::ACCENT_DIM, 20.0f, 292.0f);
+        drawText(window, font, "行星温度 T", 14, pal::TEXT_DIM, 20.0f, 324.0f);
+        drawTextRight(window, font, formatTemperature(temp), 15, pal::TEXT_MAIN, VALUE_RIGHT - 30.0f, 323.0f);
+        const float POS_SHIFT = 81.0f;
+        drawHRule(window, 20.0f, 356.0f, LEFT_W - 40.0f, pal::PANEL_BORDER);
+        drawText(window, font, "位置 r  (AU)", 13, pal::ACCENT_DIM, 20.0f, VALUE_Y[11] + POS_SHIFT);
+        drawText(window, font, "速度 v  (AU/yr)", 13, pal::ACCENT_DIM, 160.0f, VALUE_Y[11] + POS_SHIFT);
         const char* bodyNames[BODY_COUNT] = {"Star 1", "Star 2", "Star 3", "Planet"};
         for (int b = 0; b < BODY_COUNT; ++b) {
             const OrbitState& body = sim.state.body[b];
-            const float labelY = 321.0f + 75.0f * b;
+            const float labelY = 321.0f + 75.0f * b + POS_SHIFT;
             drawText(window, font, bodyNames[b], 13, pal::TEXT_DIM, 25.0f, labelY);
             {
                 std::ostringstream text;
@@ -910,17 +1032,21 @@ int main(int argc, char** argv) {
         drawHRule(window, 1352.0f, 98.0f, RIGHT_W - 40.0f, pal::PANEL_BORDER);
 
         drawText(window, font, "质量（太阳质量）", 13, pal::ACCENT_DIM, 1352.0f, 110.0f);
+        drawTextRight(window, font, "光度（太阳光度）", 13, pal::ACCENT_DIM, 1832.0f, 110.0f);
         const char* massNames[3] = {"Star 1 m1", "Star 2 m2", "Star 3 m3"};
+        const char* lumNames[3] = {"Star 1 L1", "Star 2 L2", "Star 3 L3"};
         for (int c = 0; c < 3; ++c) {
             drawTextCentered(window, font, massNames[c], 11, pal::TEXT_FAINT, colX[c] + boxW / 2.0f, 132.0f);
             boxes[c].draw(window);
+            drawTextCentered(window, font, lumNames[c], 11, pal::TEXT_FAINT, colX[c] + boxW / 2.0f, 132.0f + EXTRA_Y);
+            boxes[27 + c].draw(window);
         }
-        drawHRule(window, 1352.0f, 190.0f, RIGHT_W - 40.0f, pal::PANEL_BORDER);
+        drawHRule(window, 1352.0f, 190.0f + EXTRA_Y, RIGHT_W - 40.0f, pal::PANEL_BORDER);
 
-        drawText(window, font, "初始条件（修改后按 Enter 应用）", 13, pal::ACCENT_DIM, 1352.0f, 206.0f);
+        drawText(window, font, "初始条件（修改后按 Enter 应用）", 13, pal::ACCENT_DIM, 1352.0f, 206.0f + EXTRA_Y);
         const char* colNames[3] = {"x", "y", "z"};
         for (int c = 0; c < 3; ++c) {
-            drawTextCentered(window, font, colNames[c], 11, pal::TEXT_FAINT, colX[c] + boxW / 2.0f, 226.0f);
+            drawTextCentered(window, font, colNames[c], 11, pal::TEXT_FAINT, colX[c] + boxW / 2.0f, 226.0f + EXTRA_Y);
         }
         const char* shortNames[4] = {"S1", "S2", "S3", "P"};
         for (int b = 0; b < BODY_COUNT; ++b) {
@@ -928,10 +1054,10 @@ int main(int argc, char** argv) {
             drawText(window, font, std::string(shortNames[b]) + " r0", 13, pal::TEXT_DIM, 1352.0f, top + 8.0f);
             drawText(window, font, std::string(shortNames[b]) + " v0", 13, pal::TEXT_DIM, 1352.0f, top + ROW_PITCH + 8.0f);
         }
-        for (int i = 0; i < 27; ++i) boxes[i].draw(window);
+        for (int i = 0; i < 30; ++i) boxes[i].draw(window);
         for (int b = 0; b < BODY_COUNT; ++b) btnAuto[b].draw(window);
         btnShiftSpeed.draw(window);
-        drawHRule(window, 1352.0f, 568.0f, RIGHT_W - 40.0f, pal::PANEL_BORDER);
+        drawHRule(window, 1352.0f, 568.0f + EXTRA_Y, RIGHT_W - 40.0f, pal::PANEL_BORDER);
 
         drawText(window, font, "视图切换（V 键循环）", 13, pal::ACCENT_DIM, 1352.0f, 444.0f + LOWER_Y);
         btnViewXY.draw(window);
@@ -943,7 +1069,9 @@ int main(int argc, char** argv) {
         btnStart.draw(window);
         btnReset.draw(window);
         btnExport.draw(window);
+        btnImport.draw(window);
         drawHRule(window, 1352.0f, 634.0f + LOWER_Y, RIGHT_W - 40.0f, pal::PANEL_BORDER);
+
 
         drawText(window, font, "数据导出", 13, pal::ACCENT_DIM, 1352.0f, 654.0f + LOWER_Y);
         {

@@ -29,7 +29,7 @@ IncludeVersionInfo=0
 SupportXPThemes=0
 CompilerSet=1
 CompilerSettings=0;0;0;0;0;0;3;0;0;0;0;0;0;0;0;0;0;0;1;0;0;0;0;0;0;0
-UnitCount=6
+UnitCount=7
 
 [VersionInfo]
 Major=1
@@ -102,6 +102,16 @@ BuildCmd=
 
 [Unit6]
 FileName=include\univ\threebody.h
+CompileCpp=1
+Folder=
+Compile=1
+Link=1
+Priority=1000
+OverrideBuildCmd=0
+BuildCmd=
+
+[Unit7]
+FileName=include\univ\thermal.h
 CompileCpp=1
 Folder=
 Compile=1

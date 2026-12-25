@@ -15,6 +15,11 @@ const double YEAR_SI = 3.1556952e+7, MASS_SUN_SI = 1.98892e+30,
              MASS_EARTH_SI = 5.97237e+24, AU_SI = 1.495978707e+11,
              ly_SI = 9.4607304725808e+15, pc_SI = 3.08567758149137e+16;
 const double G = G_SI * YEAR_SI * YEAR_SI * MASS_SUN_SI / (AU_SI * AU_SI * AU_SI);
+const double SOLAR_LUMINOSITY_SI = 3.828e26;            // W, IAU nominal L_sun
+const double STEFAN_BOLTZMANN_SI = 5.670374419e-8;        // W m^-2 K^-4
+const double BOLTZMANN_SI = 1.380649e-23;                 // J K^-1, exact SI
+const double SUN_RADIUS_KM = 696134.0;                    // adopted solar radius
+const double SUN_RADIUS_SI = SUN_RADIUS_KM * 1000.0;      // m
 const double MASS_EARTH = MASS_EARTH_SI / MASS_SUN_SI;
 const double ly = ly_SI / AU_SI, pc = pc_SI / AU_SI;
 const double kpc = pc * 1e3, Mpc = pc * 1e6;
