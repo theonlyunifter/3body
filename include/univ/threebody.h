@@ -69,8 +69,11 @@ constexpr int STAR_COUNT = 3;
 constexpr int PLANET_INDEX = 3;
 constexpr double COM_ZERO_REL_TOL = 1e-9;
 constexpr double SOFTENING_ETA = 2.0;
-constexpr double CAGE_RADIUS_AU = 10.0;
+constexpr double DAMP_RADIUS_AU = 10.0;
+constexpr double DAMP_STRENGTH = 0.04;
+constexpr double CAGE_RADIUS_AU = 40.0;
 constexpr double CAGE_STRENGTH = 50.0;
+constexpr double DAMP_RADIUS_AU4 = DAMP_RADIUS_AU*DAMP_RADIUS_AU*DAMP_RADIUS_AU*DAMP_RADIUS_AU;
 
 // Step-adaptive Plummer softening length (AU).  dt is in years.  Using dt^2
 // makes the length independent of the forward/backward sign of dt.
@@ -187,16 +190,16 @@ inline double minimum_separation(const ThreeBodyState& s) noexcept {
 // Additional acceleration that confines Planet only.  For r=|r_P|>10 AU it
 // points toward the origin with magnitude 50*(r-10)^3 AU/yr^2; it is exactly
 // zero at and inside 10 AU.  Its potential outside the cage is 12.5*(r-10)^4.
-inline Vec3 cage_acceleration(const Vec3& planetPosition) noexcept {
+inline Vec3 additional_acceleration(const Vec3& planetPosition,const Vec3& planetVelocity) noexcept {
     const double r2 = planetPosition.length_squared();
-    if (!std::isfinite(r2) || r2 <= CAGE_RADIUS_AU * CAGE_RADIUS_AU) return Vec3();
+    if (!std::isfinite(r2) || r2 <= DAMP_RADIUS_AU * DAMP_RADIUS_AU) return Vec3();
+    if (r2 <= CAGE_RADIUS_AU * CAGE_RADIUS_AU) return -DAMP_STRENGTH*(r2*r2/DAMP_RADIUS_AU4)*planetVelocity;
     const double r = std::sqrt(r2);
     if (!(r > CAGE_RADIUS_AU)) return Vec3();
     const double excess = r - CAGE_RADIUS_AU;
     const double magnitude = CAGE_STRENGTH * excess * excess * excess;
     return planetPosition * (-magnitude / r);
 }
-
 // Acceleration of the massless test particle from all three softened star
 // fields plus the origin-centred cage.  There is no term from Planet back on
 // any star.
@@ -210,7 +213,7 @@ inline Vec3 planet_acceleration(const ThreeBodyState& s, const ThreeMasses& m, d
         if (!(softR2 > 0.0)) continue;
         acceleration += d * (G * m[i] / (softR2 * std::sqrt(softR2)));
     }
-    return acceleration + cage_acceleration(s.body[PLANET_INDEX].r);
+    return acceleration + additional_acceleration(s.body[PLANET_INDEX].r,s.body[PLANET_INDEX].v);
 }
 
 // ---------------------------------------------------------------------------

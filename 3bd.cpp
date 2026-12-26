@@ -12,8 +12,11 @@
 //    left sidebar  : live measurements only (time, energy, Planet temperature,
 //                    r and v of all four bodies)
 //    centre        : ONE orthographic view, switchable between XY, XZ and YZ
-//    right sidebar : three stellar masses/luminosities, initial conditions of
-//                    all four bodies, velocity tools, views, integration/export
+//    right sidebar : read-only masses/luminosities and initial conditions,
+//                    views, integration/export/import.  The editable copies
+//                    and velocity tools live in a separate SFML window owned
+//                    by another thread (input_window.h); its snapshot button
+//                    posts new initial data to this thread.
 //
 //  While running normally the program keeps only the current state (r, v, t,
 //  energy0) -- no trail and no time-series are accumulated.  CSV recording is
@@ -44,6 +47,7 @@
 #include "univ/threebody.h"
 #include "univ/thermal.h"
 #include "univ/initial_data.h"
+#include "input/input_window.h"
 
 namespace {
 
@@ -380,25 +384,17 @@ void drawView(sf::RenderTarget& target, const sf::Font& font, const Simulation& 
     }
 
     // One 1-AU reference circle (kept only while it fits the view).
-    const float referenceRadius = static_cast<float>(pixelsPerAU);
-    if (referenceRadius <= std::min(halfW, halfH) * 1.01f) {
-        sf::CircleShape ring(referenceRadius, 64);
-        ring.setOrigin(referenceRadius, referenceRadius);
-        ring.setPosition(cx, cy);
-        ring.setFillColor(sf::Color::Transparent);
-        ring.setOutlineThickness(1.0f);
-        ring.setOutlineColor(pal::GRID);
-        target.draw(ring);
-    }
-    if (referenceRadius <= std::min(halfW, halfH) * 0.101f) {
-        sf::CircleShape largering(referenceRadius*10.0f, 64);
-        largering.setOrigin(referenceRadius*10.0f, referenceRadius*10.0f);
-        largering.setPosition(cx, cy);
-        largering.setFillColor(sf::Color::Transparent);
-        largering.setOutlineThickness(1.0f);
-        largering.setOutlineColor(pal::GRID);
-        target.draw(largering);
-    }
+    const float referenceRadius = static_cast<float>(pixelsPerAU),reference[3]={1.0f,10.0f,40.0f};
+    for(int c=0;c<3;c++)
+	    if (referenceRadius*reference[c] <= std::min(halfW, halfH) * 1.01f) {
+    	    sf::CircleShape ring(referenceRadius*reference[c], 64);
+    	    ring.setOrigin(referenceRadius*reference[c], referenceRadius*reference[c]);
+    	    ring.setPosition(cx, cy);
+    	    ring.setFillColor(sf::Color::Transparent);
+    	    ring.setOutlineThickness(1.0f);
+        	ring.setOutlineColor(pal::GRID);
+	   		target.draw(ring);
+    	}
     // Axis hints in the corners of the plot area.
     drawText(target, font, def.verticalLabel, 11, pal::TEXT_FAINT, x + 12.0f, clipTop + 6.0f);
     drawTextRight(target, font, def.horizontalLabel, 11, pal::TEXT_FAINT, x + w - 12.0f, y + h - 22.0f);
@@ -432,19 +428,6 @@ void drawView(sf::RenderTarget& target, const sf::Font& font, const Simulation& 
 // ---------------------------------------------------------------------------
 //  Small helpers used by the event loop
 // ---------------------------------------------------------------------------
-bool parseNumber(const sf::String& text, double& out) {
-    const std::string s = text.toAnsiString(); // boxes accept ASCII digits/signs only
-    if (s.empty()) return false;
-    errno = 0;
-    char* end = nullptr;
-    const double value = std::strtod(s.c_str(), &end);
-    if (end == s.c_str() || errno == ERANGE || !std::isfinite(value)) return false;
-    while (*end == ' ' || *end == '\t' || *end == '\r' || *end == '\n') ++end;
-    if (*end != '\0') return false;
-    out = value;
-    return true;
-}
-
 bool loadFont(sf::Font& font, const std::string& argv0) {
     std::vector<std::string> candidates;
     candidates.push_back("fonts/fzkt.ttf");
@@ -543,34 +526,14 @@ int main(int argc, char** argv) {
     Button btnViewXZ(1508.0f, 470.0f + LOWER_Y, 108.0f, 38.0f, 14, font, toSf("XZ 视图"), pal::BUTTON);
     Button btnViewYZ(1634.0f, 470.0f + LOWER_Y, 108.0f, 38.0f, 14, font, toSf("YZ 视图"), pal::BUTTON);
 
-    // Right-side rows.  Columns are shared by the three-component fields.
+    // Right-side read-only rows.  The editable copies live in the separate
+    // input window; here only their text positions are retained.
     const float colX[3] = {1416.0f, 1532.0f, 1648.0f};
-    const float boxW = 108.0f, boxH = 30.0f;
-    const float AUTO_X = 1764.0f, AUTO_W = 68.0f, AUTO_H = 30.0f;
-    std::vector<Button> btnAuto;
-    btnAuto.reserve(BODY_COUNT);
-    for (int b = 0; b < BODY_COUNT; ++b) {
-        btnAuto.emplace_back(AUTO_X, ROW_TOP + ROW_PITCH + b * BODY_PITCH,
-                             AUTO_W, AUTO_H, 12, font, toSf("自动调整"), pal::BUTTON);
-    }
-    Button btnShiftSpeed(1352.0f, 524.0f + EXTRA_Y, 128.0f, 32.0f, 12, font, toSf("参考系平移"), pal::BUTTON);
+    const float boxW = 108.0f;
 
-    // Field indices: 0..2 masses m1,m2,m3; 27..29 luminosities L1,L2,L3
-    // (solar luminosities).  Each of the four bodies owns r0 then v0 in
-    // S1,S2,S3,Planet order: r0 = 3+6b..5+6b, v0 = 6+6b..8+6b.
-    // Planet has neither a mass nor a luminosity field.
-    std::array<InputBox, 30> boxes;
-    for (int b = 0; b < BODY_COUNT; ++b) {
-        const float top = ROW_TOP + b * BODY_PITCH;
-        for (int c = 0; c < 3; ++c) {
-            boxes[3 + 6 * b + c] = InputBox(colX[c], top, boxW, boxH, 13, font);
-            boxes[6 + 6 * b + c] = InputBox(colX[c], top + ROW_PITCH, boxW, boxH, 13, font);
-        }
-    }
-    for (int c = 0; c < 3; ++c) {
-        boxes[c] = InputBox(colX[c], 148.0f, boxW, boxH, 13, font); // m1,m2,m3
-        boxes[27 + c] = InputBox(colX[c], 148.0f + EXTRA_Y, boxW, boxH, 13, font); // L1,L2,L3
-    }
+    inputwin::Bridge inputBridge(
+        inputwin::makeSnapshot(sim.mass, sim.luminosity, sim.initial));
+    inputBridge.start(programPath);
 
     // ----- state-holding variables for the UI ------------------------------
     std::string message = "就绪 · 空格开始模拟";
@@ -593,18 +556,6 @@ int main(int argc, char** argv) {
     };
     updateViewButtons();
 
-    auto refreshInputBoxes = [&]() {
-        for (int i = 0; i < 3; ++i) {
-            boxes[i].setContent(toSf(formatInputValue(sim.mass[i])));
-            boxes[27 + i].setContent(toSf(formatInputValue(sim.luminosity[i])));
-        }
-        for (int b = 0; b < BODY_COUNT; ++b) {
-            for (int c = 0; c < 3; ++c) {
-                boxes[3 + 6 * b + c].setContent(toSf(formatInputValue(sim.initial.body[b].r[c], true)));
-                boxes[6 + 6 * b + c].setContent(toSf(formatInputValue(sim.initial.body[b].v[c], true)));
-            }
-        }
-    };
     auto flushExportBuffer = [&]() {
         if (!exportBuffer.empty()) {
             exportFile.write(exportBuffer.data(), static_cast<std::streamsize>(exportBuffer.size()));
@@ -654,7 +605,6 @@ int main(int argc, char** argv) {
         sim.running = run;
         btnStart.setLabel(toSf(run ? "暂停" : "开始"));
         btnStart.setColor(run ? pal::BUTTON_PAUSE : pal::BUTTON_PRIMARY);
-        for (InputBox& box : boxes) box.clearFocus();
         accum = 0.0;
         frameClock.restart();
         setMessage(run ? "模拟中 · 空格暂停" : "已暂停 · 可编辑初始条件", false);
@@ -666,18 +616,50 @@ int main(int argc, char** argv) {
         setMessage("已重置到初始条件", false);
     };
 
-    // Apply a complete initial state (either one edited field or a velocity
-    // adjustment), close any export using the old state and reset the run.
-    auto acceptInitialChange = [&](const ThreeBodyState& next, const ThreeMasses& nextMass,
-                                   const std::string& success) {
+    auto sameInitialState = [](const ThreeBodyState& a, const ThreeBodyState& b) {
+        for (int i = 0; i < 4; ++i) {
+            for (int k = 0; k < 3; ++k) {
+                if (a.body[i].r[k] != b.body[i].r[k] ||
+                    a.body[i].v[k] != b.body[i].v[k]) return false;
+            }
+        }
+        return true;
+    };
+    // Consume a snapshot posted by the separate input-window thread.  At this
+    // point the main thread owns all simulation state, so the two windows
+    // never share SFML objects or simulation data directly.
+    auto applyInputSnapshot = [&](const inputwin::Snapshot& incoming) {
+        if (!threebody::masses_valid(incoming.mass) ||
+            !thermal::luminosities_valid(incoming.luminosity) ||
+            !threebody::is_finite_state(incoming.state)) {
+            setMessage("传递失败：质量或初始条件超出可计算范围", true);
+            return;
+        }
+        const double epsilon = threebody::softening_length(sim.dt, incoming.mass);
+        if (!std::isfinite(epsilon) ||
+            !std::isfinite(threebody::energy_com(incoming.state, incoming.mass, epsilon))) {
+            setMessage("传递失败：质量或初始条件超出可计算范围", true);
+            return;
+        }
+        const bool gravitySame = (incoming.mass == sim.mass) &&
+                                 sameInitialState(incoming.state, sim.initial);
+        if (gravitySame) {
+            if (incoming.luminosity == sim.luminosity) {
+                setMessage("参数未改变", false);
+            } else {
+                sim.luminosity = incoming.luminosity;
+                setMessage("光度已应用", false);
+            }
+            return;
+        }
         if (exportFile.is_open()) finishExport(false);
-        sim.initial = next;
-        sim.mass = nextMass;
+        sim.initial = incoming.state;
+        sim.mass = incoming.mass;
+        sim.luminosity = incoming.luminosity;
         sim.reset();
         setRunning(false);
-        refreshInputBoxes();
-        if (sim.hasZeroComVelocity()) setMessage(success, false);
-        else setMessage(success + "；不处于质心系", true);
+        if (sim.hasZeroComVelocity()) setMessage("参数已传递，模拟已重置", false);
+        else setMessage("参数已传递，模拟已重置；不处于质心系", true);
     };
 
     // Load the fixed-name text file beside the executable (or in the current
@@ -711,63 +693,16 @@ int main(int argc, char** argv) {
         sim.luminosity = incoming.luminosities;
         sim.reset();
         setRunning(false);
-        refreshInputBoxes();
+        inputBridge.publishAuthoritative(
+            inputwin::makeSnapshot(sim.mass, sim.luminosity, sim.initial));
         if (sim.hasZeroComVelocity()) setMessage("初始数据已导入", false);
         else setMessage("初始数据已导入；不处于质心系", true);
     };
 
-    // Attach all 30 fields: masses m1..m3, r0/v0 of S1,S2,S3,P, then L1..L3.
-    for (int i = 0; i < 30; ++i) {
-        boxes[i].onSubmit = [&, i](const sf::String& content) {
-            const auto reject = [&](const std::string& why) {
-                setMessage(why, true);
-                refreshInputBoxes();
-                boxes[i].clearFocus();
-            };
-            double value = 0.0;
-            if (!parseNumber(content, value)) {
-                reject("输入无效：请输入有限数字");
-                return;
-            }
-            if (i >= 27) {
-                if (!(value >= 0.0) || !std::isfinite(value)) {
-                    reject("输入无效：光度需为有限非负数");
-                    return;
-                }
-                sim.luminosity[i - 27] = value;
-                refreshInputBoxes();
-                setMessage("光度已应用", false);
-                return;
-            }
-            ThreeBodyState next = sim.initial;
-            ThreeMasses nextMass = sim.mass;
-            if (i < 3) {
-                nextMass[i] = value;
-            } else {
-                const int k = i - 3;
-                const int body = k / 6;
-                const int offset = k % 6;
-                if (offset < 3) next.body[body].r[offset] = value;
-                else next.body[body].v[offset - 3] = value;
-            }
-
-            if (!threebody::masses_valid(nextMass)) {
-                reject("输入无效：质量需为有限正数");
-                return;
-            }
-
-            const double epsilon = threebody::softening_length(sim.dt, nextMass);
-            if (!threebody::is_finite_state(next) || !std::isfinite(threebody::energy_com(next, nextMass, epsilon))) {
-                reject("输入无效：质量或初始条件超出可计算范围");
-                return;
-            }
-            acceptInitialChange(next, nextMass, "初始条件已应用，模拟已重置");
-        };
-    }
-    refreshInputBoxes();
-
     // ----- main loop -------------------------------------------------------
     while (window.isOpen()) {
+        inputwin::Snapshot incoming;
+        if (inputBridge.takePending(incoming)) applyInputSnapshot(incoming);
         sf::Event event;
         while (window.pollEvent(event)) {
             if (event.type == sf::Event::Closed) {
@@ -785,15 +720,7 @@ int main(int argc, char** argv) {
                 }
             }
 
-            // Editable fields only receive input while the simulation is paused.
-            bool uiConsumed = false;
-            if (!sim.running) {
-                for (InputBox& box : boxes) uiConsumed = box.handleEvent(event) || uiConsumed;
-            }
-            bool editing = false;
-            for (const InputBox& box : boxes) editing = editing || box.isFocused();
-
-            if (event.type == sf::Event::KeyPressed && !editing && !uiConsumed) {
+            if (event.type == sf::Event::KeyPressed) {
                 if (event.key.code == sf::Keyboard::Escape) {
                     window.close();
                 } else if (event.key.code == sf::Keyboard::Space) {
@@ -815,46 +742,6 @@ int main(int argc, char** argv) {
                     toggleExport();
                 } else if (btnImport.isClicked(event)) {
                     importInitialData();
-                } else if (btnAuto[0].isClicked(event) || btnAuto[1].isClicked(event) ||
-                           btnAuto[2].isClicked(event) || btnAuto[3].isClicked(event) ||
-                           btnShiftSpeed.isClicked(event)) {
-                    // Like the input fields, the velocity tools act on the
-                    // initial state only while the simulation is paused.
-                    if (!sim.running) {
-                        int autoBody = -1;
-                        for (int b = 0; b < BODY_COUNT; ++b) {
-                            if (btnAuto[b].isClicked(event)) autoBody = b;
-                        }
-                        const bool shiftAll = btnShiftSpeed.isClicked(event);
-                        ThreeBodyState next = sim.initial;
-                        if (autoBody >= 0 && autoBody < 3) {
-                            threebody::adjust_velocity_for_zero_com(next, sim.mass, autoBody);
-                        } else if (autoBody == 3) {
-                            threebody::adjust_planet_velocity_to_com_frame(next, sim.mass);
-                        } else if (shiftAll) {
-                            threebody::shift_velocities_to_zero_com(next, sim.mass);
-                        }
-                        const double epsilon = threebody::softening_length(sim.dt, sim.mass);
-                        const bool finite = threebody::is_finite_state(next) &&
-                                            std::isfinite(threebody::energy_com(next, sim.mass, epsilon));
-                        if (!finite) {
-                            setMessage("速度调整失败：数值超出范围", true);
-                        } else if (autoBody >= 0) {
-                            if (autoBody < 3 && !threebody::has_zero_com_velocity(next, sim.mass)) {
-                                setMessage("速度调整失败：数值超出范围", true);
-                            } else {
-                                static const char* autoMessages[4] = {
-                                    "S1 速度已自动调整", "S2 速度已自动调整",
-                                    "S3 速度已自动调整", "Planet 速度已自动调整"
-                                };
-                                acceptInitialChange(next, sim.mass, autoMessages[autoBody]);
-                            }
-                        } else if (shiftAll && threebody::has_zero_com_velocity(next, sim.mass)) {
-                            acceptInitialChange(next, sim.mass, "已自动调整至质心系");
-                        } else {
-                            setMessage("速度调整失败：数值超出范围", true);
-                        }
-                    }
                 } else if (btnDtMinus.isClicked(event)) {
                     if (dtIndex > 0) {
                         --dtIndex;
@@ -931,10 +818,6 @@ int main(int argc, char** argv) {
 			}
         } else {
             accum = 0.0;
-        }
-
-        if (!sim.running) {
-            for (InputBox& box : boxes) box.update();
         }
 
         // ----- draw ---------------------------------------------------------
@@ -1036,14 +919,18 @@ int main(int argc, char** argv) {
         const char* massNames[3] = {"Star 1 m1", "Star 2 m2", "Star 3 m3"};
         const char* lumNames[3] = {"Star 1 L1", "Star 2 L2", "Star 3 L3"};
         for (int c = 0; c < 3; ++c) {
-            drawTextCentered(window, font, massNames[c], 11, pal::TEXT_FAINT, colX[c] + boxW / 2.0f, 132.0f);
-            boxes[c].draw(window);
-            drawTextCentered(window, font, lumNames[c], 11, pal::TEXT_FAINT, colX[c] + boxW / 2.0f, 132.0f + EXTRA_Y);
-            boxes[27 + c].draw(window);
+            drawTextCentered(window, font, massNames[c], 11, pal::TEXT_FAINT,
+                             colX[c] + boxW / 2.0f, 132.0f);
+            drawText(window, font, formatInputValue(sim.mass[c]), 13, pal::TEXT_MAIN,
+                     colX[c] + 6.0f, 148.0f + 6.0f);
+            drawTextCentered(window, font, lumNames[c], 11, pal::TEXT_FAINT,
+                             colX[c] + boxW / 2.0f, 132.0f + EXTRA_Y);
+            drawText(window, font, formatInputValue(sim.luminosity[c]), 13, pal::TEXT_MAIN,
+                     colX[c] + 6.0f, 148.0f + EXTRA_Y + 6.0f);
         }
         drawHRule(window, 1352.0f, 190.0f + EXTRA_Y, RIGHT_W - 40.0f, pal::PANEL_BORDER);
 
-        drawText(window, font, "初始条件（修改后按 Enter 应用）", 13, pal::ACCENT_DIM, 1352.0f, 206.0f + EXTRA_Y);
+        drawText(window, font, "初始条件（只读）", 13, pal::ACCENT_DIM, 1352.0f, 206.0f + EXTRA_Y);
         const char* colNames[3] = {"x", "y", "z"};
         for (int c = 0; c < 3; ++c) {
             drawTextCentered(window, font, colNames[c], 11, pal::TEXT_FAINT, colX[c] + boxW / 2.0f, 226.0f + EXTRA_Y);
@@ -1053,10 +940,13 @@ int main(int argc, char** argv) {
             const float top = ROW_TOP + b * BODY_PITCH;
             drawText(window, font, std::string(shortNames[b]) + " r0", 13, pal::TEXT_DIM, 1352.0f, top + 8.0f);
             drawText(window, font, std::string(shortNames[b]) + " v0", 13, pal::TEXT_DIM, 1352.0f, top + ROW_PITCH + 8.0f);
+            for (int c = 0; c < 3; ++c) {
+                drawText(window, font, formatInputValue(sim.initial.body[b].r[c], true), 13,
+                         pal::TEXT_MAIN, colX[c] + 6.0f, top + 6.0f);
+                drawText(window, font, formatInputValue(sim.initial.body[b].v[c], true), 13,
+                         pal::TEXT_MAIN, colX[c] + 6.0f, top + ROW_PITCH + 6.0f);
+            }
         }
-        for (int i = 0; i < 30; ++i) boxes[i].draw(window);
-        for (int b = 0; b < BODY_COUNT; ++b) btnAuto[b].draw(window);
-        btnShiftSpeed.draw(window);
         drawHRule(window, 1352.0f, 568.0f + EXTRA_Y, RIGHT_W - 40.0f, pal::PANEL_BORDER);
 
         drawText(window, font, "视图切换（V 键循环）", 13, pal::ACCENT_DIM, 1352.0f, 444.0f + LOWER_Y);
@@ -1091,6 +981,8 @@ int main(int argc, char** argv) {
         window.display();
     }
 
+    inputBridge.stop();
+    inputBridge.join();
     if (exportFile.is_open()) finishExport(false);
     return 0;
 }

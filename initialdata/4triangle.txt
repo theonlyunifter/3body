@@ -1,0 +1,15 @@
+# 3body initial_data.txt  (numbers in M_sun, L_sun, AU, AU/yr; see README)
+m1=	 1
+m2=	 1
+m3=	 1
+L1=	 1
+L2=	 5
+L3=	 0.2
+S1_r=	-6.9282		-4	 	 0
+S1_v=	 1  		 0 		 0
+S2_r=	 6.9282		-4	 	 0
+S2_v=	 0.5 		 0 		 0.5
+S3_r=	 0   		 8	 	 0
+S3_v=	-1.5 		 0 		-0.5
+P_r=	-6.9282		-3.5		 0
+P_v=	 10 		 0		 0
