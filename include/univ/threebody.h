@@ -69,11 +69,10 @@ constexpr int STAR_COUNT = 3;
 constexpr int PLANET_INDEX = 3;
 constexpr double COM_ZERO_REL_TOL = 1e-9;
 constexpr double SOFTENING_ETA = 2.0;
-constexpr double DAMP_RADIUS_AU = 10.0;
-constexpr double DAMP_STRENGTH = 0.04;
+constexpr double DAMP_RADIUS_AU = 0.5;
+constexpr double DAMP_STRENGTH = 0.3;
 constexpr double CAGE_RADIUS_AU = 40.0;
 constexpr double CAGE_STRENGTH = 50.0;
-constexpr double DAMP_RADIUS_AU4 = DAMP_RADIUS_AU*DAMP_RADIUS_AU*DAMP_RADIUS_AU*DAMP_RADIUS_AU;
 
 // Step-adaptive Plummer softening length (AU).  dt is in years.  Using dt^2
 // makes the length independent of the forward/backward sign of dt.
@@ -190,10 +189,9 @@ inline double minimum_separation(const ThreeBodyState& s) noexcept {
 // Additional acceleration that confines Planet only.  For r=|r_P|>10 AU it
 // points toward the origin with magnitude 50*(r-10)^3 AU/yr^2; it is exactly
 // zero at and inside 10 AU.  Its potential outside the cage is 12.5*(r-10)^4.
-inline Vec3 additional_acceleration(const Vec3& planetPosition,const Vec3& planetVelocity) noexcept {
+inline Vec3 cage_acceleration(const Vec3& planetPosition) noexcept {
     const double r2 = planetPosition.length_squared();
-    if (!std::isfinite(r2) || r2 <= DAMP_RADIUS_AU * DAMP_RADIUS_AU) return Vec3();
-    if (r2 <= CAGE_RADIUS_AU * CAGE_RADIUS_AU) return -DAMP_STRENGTH*(r2*r2/DAMP_RADIUS_AU4)*planetVelocity;
+    if (!std::isfinite(r2) || r2 <= CAGE_RADIUS_AU * CAGE_RADIUS_AU) return Vec3();
     const double r = std::sqrt(r2);
     if (!(r > CAGE_RADIUS_AU)) return Vec3();
     const double excess = r - CAGE_RADIUS_AU;
@@ -208,12 +206,14 @@ inline Vec3 planet_acceleration(const ThreeBodyState& s, const ThreeMasses& m, d
     const double epsilon2 = epsilon * epsilon;
     for (int i = 0; i < STAR_COUNT; ++i) {
         const Vec3 d = s.body[i].r - s.body[PLANET_INDEX].r;
+        const Vec3 vr = s.body[i].v - s.body[PLANET_INDEX].v;
         const double r2 = d.length_squared();
         const double softR2 = r2 + epsilon2;
         if (!(softR2 > 0.0)) continue;
-        acceleration += d * (G * m[i] / (softR2 * std::sqrt(softR2)));
+        acceleration += d * (G * m[i] / (softR2 * std::sqrt(softR2)) + 
+						((r2 >= DAMP_RADIUS_AU * DAMP_RADIUS_AU )?DAMP_STRENGTH:0) * (vr.dot(d)) / (r2*r2*r2*r2));
     }
-    return acceleration + additional_acceleration(s.body[PLANET_INDEX].r,s.body[PLANET_INDEX].v);
+    return acceleration + cage_acceleration(s.body[PLANET_INDEX].r);
 }
 
 // ---------------------------------------------------------------------------
